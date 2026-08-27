@@ -17,6 +17,7 @@ import AdminSidebar from '../components/AdminSidebar'
 import AdminNavTabs from '../components/AdminNavTabs'
 import MobileBottomNav from '../components/MobileBottomNav'
 import TopBar from '../components/TopBar'
+import ResidentMobileHeader from '../components/ResidentMobileHeader'
 import SOSPanicModal from '../components/SOSPanicModal'
 import { useAuth } from '../context/useAuth'
 import { useSidebar } from '../context/SidebarContext'
@@ -216,7 +217,8 @@ export default function IncidentMap() {
           flex-1 pb-16 md:pb-0 transition-all duration-300
           ${isCollapsed ? 'md:ml-16' : 'md:ml-64'}
         `}>
-          <TopBar title="Incident Map" />
+          <ResidentMobileHeader subtitle="View live incidents around East Tapinac." />
+          <TopBar title="Incident Map" hideMobile />
 
           <div className="p-4 md:p-6 flex items-center justify-center">
             <div className="text-gray-500">Loading map...</div>
@@ -235,8 +237,10 @@ export default function IncidentMap() {
         flex-1 pb-16 md:pb-0 transition-all duration-300
         ${isCollapsed ? 'md:ml-16' : 'md:ml-64'}
       `}>
+        <ResidentMobileHeader subtitle="View live incidents around East Tapinac." />
         <TopBar 
           title={t('incidentMap')}
+          hideMobile
           showNotifications={true}
           onNotificationClick={() => {
             // Handle notification click

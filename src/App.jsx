@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext'
 import { SidebarProvider } from './context/SidebarContext'
 import { useAuth } from './context/useAuth'
 import { OrbitProgress } from 'react-loading-indicators'
+import { Capacitor } from '@capacitor/core'
 import SplashScreen from './components/SplashScreen'
 import AdminLayout from './components/AdminLayout'
 import OfflineIndicator from './components/OfflineIndicator'
@@ -25,6 +26,7 @@ const ReportIncident       = lazy(() => import('./pages/ReportIncident'))
 const IncidentMap          = lazy(() => import('./pages/IncidentMap'))
 const Profile              = lazy(() => import('./pages/Profile'))
 const VerificationCenter   = lazy(() => import('./pages/VerificationCenter'))
+const BarangayOfficialsPage = lazy(() => import('./pages/BarangayOfficialsPage'))
 
 // Auth utility pages
 const ForgotPassword          = lazy(() => import('./pages/ForgotPassword'))
@@ -52,10 +54,17 @@ function LoadingScreen() {
   )
 }
 
-// Detect if running as installed APK/PWA (standalone mode).
-// PWABuilder APK wraps the site in a WebView that sets display-mode: standalone.
-// This is reliable for both PWABuilder APK and browser-installed PWAs.
-function isStandaloneApp() {
+// Detect if running inside the Capacitor Android APK (or any native Capacitor container).
+// Capacitor.isNativePlatform() returns true only when the JS bundle is running inside a
+// native WebView built with Capacitor — it returns false in every real browser, including
+// Chrome/Edge/Firefox on Android, and browser-installed PWAs.
+// Falls back to the standalone media-query for iOS Safari PWA installs.
+function isNativeApp() {
+  try {
+    if (Capacitor.isNativePlatform()) return true
+  } catch {
+    // Capacitor not available — fall through to CSS media query
+  }
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true // iOS Safari PWA
@@ -74,8 +83,8 @@ function ProtectedLanding() {
   if (loading) return <LoadingScreen />
 
   if (user && profile) {
-    // On installed PWA/APK: always go straight to dashboard
-    if (isStandaloneApp()) {
+    // On Capacitor APK (or iOS PWA): always restore the session straight to dashboard
+    if (isNativeApp()) {
       return <Navigate to={profile.role === 'admin' ? '/admin' : '/dashboard'} replace />
     }
     // On web browser: only redirect if user is actively in the same tab session
@@ -88,9 +97,9 @@ function ProtectedLanding() {
   }
   
   // Not logged in:
-  // - APK/standalone on mobile → go to /welcome (onboarding flow)
+  // - Capacitor APK/native on mobile → go to /welcome (onboarding flow)
   // - Browser (any screen size) → show LandingPage
-  if (isStandaloneApp() && isMobileScreen()) {
+  if (isNativeApp() && isMobileScreen()) {
     return <Navigate to="/welcome" replace />
   }
   return <LandingPage />
@@ -139,15 +148,20 @@ function RequireAdmin({ children }) {
 }
 
 // Auth Route Component - redirects to dashboard if already logged in
+// On the Capacitor APK: always redirect (session persists across app closes).
+// On web browser: only redirect if the user is actively in the same tab session,
+// preventing a stale localStorage session from bouncing the user to the dashboard.
 function AuthRoute({ children }) {
   const { user, profile, loading } = useAuth()
   
   if (loading) return <LoadingScreen />
   
-  // If user is logged in, redirect to appropriate dashboard
-  // (reaching /login or /signup means they are intentionally in a session)
   if (user && profile) {
-    return <Navigate to={profile.role === 'admin' ? '/admin' : '/dashboard'} replace />
+    const native = (() => { try { return Capacitor.isNativePlatform() } catch { return false } })()
+    const hasActiveSession = !!sessionStorage.getItem('activeWebSession')
+    if (native || hasActiveSession) {
+      return <Navigate to={profile.role === 'admin' ? '/admin' : '/dashboard'} replace />
+    }
   }
   
   return children
@@ -169,9 +183,9 @@ function AppRoutes() {
   const { loading } = useAuth()
 
   useEffect(() => {
-    // Splash screen ONLY shows when running as installed PWA/APK (standalone mode).
+    // Splash screen ONLY shows when running as Capacitor APK / native app.
     // Never show it in a browser — browser users see the landing page directly.
-    const standalone = isStandaloneApp()
+    const standalone = isNativeApp()
     const hasShownSplash = sessionStorage.getItem('splashShown')
 
     if (standalone && !hasShownSplash) {
@@ -224,6 +238,7 @@ function AppRoutes() {
         <Route path="/report" element={<RequireAuth><ReportIncident /></RequireAuth>} />
         <Route path="/resident-map" element={<RequireAuth><IncidentMap /></RequireAuth>} />
         <Route path="/verification" element={<RequireAuth><VerificationCenter /></RequireAuth>} />
+        <Route path="/barangay-officials" element={<RequireAuth><BarangayOfficialsPage /></RequireAuth>} />
 
         {/* Admin routes — require admin role */}
         <Route path="/admin" element={<RequireAdmin><AdminLayout><AdminDashboard /></AdminLayout></RequireAdmin>} />

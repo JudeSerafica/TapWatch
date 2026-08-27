@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { supabase } from '../lib/supabase'
-import { FaShieldAlt, FaEye, FaEyeSlash, FaLock, FaUserCircle } from 'react-icons/fa'
+import { Capacitor } from '@capacitor/core'
+import { FaShieldAlt, FaEye, FaEyeSlash, FaLock, FaUserCircle, FaBan } from 'react-icons/fa'
 
+/* ── Friendly error mapping ── */
 const USER_MESSAGES = {
   'Invalid login credentials': 'Incorrect email or password.',
   'Email not confirmed': 'Please verify your email before signing in.',
@@ -18,20 +20,75 @@ const friendlyError = (err) => {
   return 'Something went wrong. Please try again.'
 }
 
+/* ── Login-attempt constants ── */
+const MAX_ATTEMPTS    = 4
+const LOCKOUT_MINUTES = 30
+
+/* ── Format a locked_until timestamp into a human-readable countdown ── */
+function formatUnlockTime(lockedUntil) {
+  if (!lockedUntil) return ''
+  const diff = new Date(lockedUntil).getTime() - Date.now()
+  if (diff <= 0) return ''
+  const mins = Math.ceil(diff / 60000)
+  return mins <= 1 ? 'less than a minute' : `${mins} minutes`
+}
+
+/* ── sessionStorage fallback counter (used when DB migration not yet run) ──
+   Key: `la:<email>`  →  JSON { attempts, lockedUntil }
+   Persists across page refreshes within the same tab session.           ── */
+const SESSION_KEY = (email) => `la:${email}`
+
+function sessionGetAttempts(email) {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY(email))
+    if (!raw) return { attempts: 0, lockedUntil: null }
+    const obj = JSON.parse(raw)
+    if (obj.lockedUntil && new Date(obj.lockedUntil).getTime() <= Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY(email))
+      return { attempts: 0, lockedUntil: null }
+    }
+    return obj
+  } catch { return { attempts: 0, lockedUntil: null } }
+}
+
+function sessionIncrementAttempts(email) {
+  const current = sessionGetAttempts(email)
+  const attempts = current.attempts + 1
+  const lockedUntil = attempts >= MAX_ATTEMPTS
+    ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000).toISOString()
+    : null
+  try {
+    sessionStorage.setItem(SESSION_KEY(email), JSON.stringify({ attempts, lockedUntil }))
+  } catch { /* ignore */ }
+  return { attempts, lockedUntil }
+}
+
+function sessionResetAttempts(email) {
+  try { sessionStorage.removeItem(SESSION_KEY(email)) } catch { /* ignore */ }
+}
+
 export default function AdminLogin() {
   const navigate = useNavigate()
   const { signIn, user, profile, loading } = useAuth()
-  const [form, setForm] = useState({ email: '', password: '' })
-  const [error, setError] = useState('')
+  const [form, setForm]             = useState({ email: '', password: '' })
+  const [error, setError]           = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  // 'wrongPortal' shows the redirect-to-resident banner
-  const [wrongPortal, setWrongPortal] = useState(false)
+  const [wrongPortal, setWrongPortal]   = useState(false)
+  const [lockedMsg, setLockedMsg]       = useState('') // account locked banner
+  const [attemptsLeft, setAttemptsLeft] = useState(null) // warning counter
 
-  // Redirect already-signed-in admins to admin dashboard
+  // Redirect already-signed-in admins to the admin dashboard.
+  // On the Capacitor APK: always redirect (session persists across app closes).
+  // On web browser: only redirect if there is an active session in this tab,
+  // so a stale localStorage session doesn't bypass the landing page requirement.
   useEffect(() => {
     if (!loading && user && profile && profile.role === 'admin') {
-      navigate('/admin', { replace: true })
+      const isNative = (() => { try { return Capacitor.isNativePlatform() } catch { return false } })()
+      const hasActiveSession = !!sessionStorage.getItem('activeWebSession')
+      if (isNative || hasActiveSession) {
+        navigate('/admin', { replace: true })
+      }
     }
   }, [user, profile, loading, navigate])
 
@@ -39,32 +96,87 @@ export default function AdminLogin() {
     e.preventDefault()
     setError('')
     setWrongPortal(false)
+    setLockedMsg('')
     setSubmitting(true)
 
     try {
-      // Step 1: Check role by email BEFORE creating any session
       const email = form.email.trim().toLowerCase()
+
+      // Step 1: Check role AND lockout state BEFORE creating any session
       const { data: profileRow } = await supabase
         .from('profiles')
-        .select('role')
+        .select('role, login_attempts, locked_until')
         .eq('email', email)
         .maybeSingle()
 
-      // If profile exists and is NOT admin, show the redirect banner — no session created
+      // Wrong portal — resident trying admin portal
       if (profileRow && profileRow.role !== 'admin') {
         setSubmitting(false)
         setWrongPortal(true)
         return
       }
 
-      // Step 2: Role is admin (or no profile yet) — proceed with sign-in
-      const { error } = await signIn({ email, password: form.password.trim() })
-      setSubmitting(false)
-      if (error) {
-        setError(friendlyError(error))
+      // Lockout check — DB first, session fallback
+      const sessionState  = sessionGetAttempts(email)
+      const dbLocked      = profileRow?.locked_until && new Date(profileRow.locked_until).getTime() > Date.now()
+      const sessionLocked = sessionState.lockedUntil && new Date(sessionState.lockedUntil).getTime() > Date.now()
+
+      if (dbLocked || sessionLocked) {
+        setSubmitting(false)
+        const lockTime = dbLocked ? profileRow.locked_until : sessionState.lockedUntil
+        const timeLeft = formatUnlockTime(lockTime)
+        setLockedMsg(
+          `Too many failed login attempts. Please try again${timeLeft ? ` in ${timeLeft}` : ' later'}.`
+        )
         return
       }
-      // On success: AuthContext updates profile → useEffect redirects to /admin
+
+      // Step 2: Role is admin (or no profile yet) — attempt sign-in
+      const { error: signInError } = await signIn({ email, password: form.password.trim() })
+
+      if (signInError) {
+        // Try DB increment first; fall back to sessionStorage if RPC unavailable
+        let newAttempts    = null
+        let newLockedUntil = null
+
+        try {
+          const { data: attemptData, error: rpcError } = await supabase
+            .rpc('increment_login_attempts', { p_email: email })
+
+          if (!rpcError && attemptData?.[0]) {
+            newAttempts    = attemptData[0].attempts
+            newLockedUntil = attemptData[0].locked_until
+          } else {
+            const fallback = sessionIncrementAttempts(email)
+            newAttempts    = fallback.attempts
+            newLockedUntil = fallback.lockedUntil
+          }
+        } catch {
+          const fallback = sessionIncrementAttempts(email)
+          newAttempts    = fallback.attempts
+          newLockedUntil = fallback.lockedUntil
+        }
+
+        setSubmitting(false)
+
+        if (newLockedUntil && new Date(newLockedUntil).getTime() > Date.now()) {
+          setAttemptsLeft(0)
+          setLockedMsg(`Too many failed login attempts. Please try again in ${LOCKOUT_MINUTES} minutes.`)
+          setError('')
+        } else {
+          const remaining = newAttempts !== null ? MAX_ATTEMPTS - newAttempts : null
+          setAttemptsLeft(remaining !== null && remaining > 0 ? remaining : null)
+          setError(friendlyError(signInError))
+        }
+        return
+      }
+
+      // ── Success: reset counters ───────────────────────────────────────────
+      sessionResetAttempts(email)
+      try { await supabase.rpc('reset_login_attempts', { p_email: email }) } catch { /* non-critical */ }
+      setAttemptsLeft(null)
+      setSubmitting(false)
+      // AuthContext updates profile → useEffect redirects to /admin
 
     } catch {
       setSubmitting(false)
@@ -76,7 +188,7 @@ export default function AdminLogin() {
 
   return (
     <div
-      className="h-screen w-screen overflow-hidden flex items-center justify-center px-4 bg-gray-900"
+      className="min-h-screen w-screen flex items-center justify-center px-4 bg-gray-900"
       style={{ backgroundImage: "url('/background.jpg')", backgroundSize: '100% 100%' }}
     >
       {/* Dark overlay */}
@@ -96,7 +208,7 @@ export default function AdminLogin() {
           {/* Top accent bar */}
           <div className="h-1.5 bg-gradient-to-r from-blue-700 via-blue-500 to-blue-700" />
 
-          <div className="p-8">
+          <div className="p-6 sm:p-8">
             <div className="mb-6 flex items-center gap-2">
               <FaLock className="text-blue-700 text-sm" />
               <span className="text-sm font-semibold uppercase tracking-widest text-blue-700">
@@ -109,8 +221,21 @@ export default function AdminLogin() {
               Authorized personnel only. All access is monitored and logged.
             </p>
 
-            {/* ── Wrong portal banner ── */}
-            {wrongPortal ? (
+            {/* ── Account locked banner ── */}
+            {lockedMsg ? (
+              <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center flex-shrink-0">
+                    <FaBan className="text-white text-sm" />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-bold text-orange-900 mb-1">Account Temporarily Locked</p>
+                    <p className="text-xs text-orange-800 leading-relaxed">{lockedMsg}</p>
+                  </div>
+                </div>
+              </div>
+            ) : wrongPortal ? (
+              /* ── Wrong portal banner ── */
               <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
                 <div className="flex items-start gap-3">
                   <div className="w-9 h-9 rounded-full bg-amber-500 flex items-center justify-center flex-shrink-0">
@@ -138,10 +263,23 @@ export default function AdminLogin() {
               </div>
             ) : (
               <>
+                {/* Error banner */}
                 {error && (
                   <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
                     <span className="mt-0.5">⚠</span>
                     <span>{error}</span>
+                  </div>
+                )}
+
+                {/* Attempts-remaining warning */}
+                {attemptsLeft !== null && attemptsLeft > 0 && (
+                  <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-start gap-2">
+                    <span className="mt-0.5 flex-shrink-0">⚠</span>
+                    <span>
+                      {attemptsLeft === 1
+                        ? '1 attempt remaining before this account is temporarily locked.'
+                        : `${attemptsLeft} attempts remaining before this account is temporarily locked.`}
+                    </span>
                   </div>
                 )}
 
@@ -193,9 +331,12 @@ export default function AdminLogin() {
 
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="w-full py-3 bg-blue-700 text-white rounded-lg font-semibold hover:bg-blue-800 disabled:opacity-50 transition-colors mt-2 shadow-md"
+                    disabled={submitting || !!lockedMsg}
+                    className="w-full py-3 bg-blue-700 text-white rounded-lg font-semibold hover:bg-blue-800 disabled:opacity-50 transition-colors mt-2 shadow-md flex items-center justify-center gap-2"
                   >
+                    {submitting && (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    )}
                     {submitting ? 'Signing in…' : 'Log In to Admin Portal'}
                   </button>
                 </form>
@@ -206,7 +347,7 @@ export default function AdminLogin() {
 
         {/* Back links */}
         <div className="flex items-center justify-center gap-4 mt-5">
-          <button onClick={() => navigate('/')} className="text-sm text-white/70 hover:text-white transition-colors">
+          <button onClick={() => navigate('/')} className="text-sm text-white hover:text-white/80 transition-colors">
             ← Back to Home
           </button>
           <span className="text-white/30">|</span>

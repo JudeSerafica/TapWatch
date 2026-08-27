@@ -794,7 +794,7 @@ function DesktopSignup({ navigate, formState }) {
             )}
           </div>
         </div>
-        <button onClick={() => navigate('/')} className="text-sm text-gray-600 hover:text-gray-900 mt-6 mx-auto block">
+        <button onClick={() => navigate('/')} className="text-sm text-white hover:text-white/80 mt-6 mx-auto block">
           ← Back to home
         </button>
       </div>

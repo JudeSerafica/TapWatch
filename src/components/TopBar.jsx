@@ -1,11 +1,25 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LogOut, User, X, AlertTriangle, ChevronDown, Settings } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import NotificationButton from './NotificationButton'
 import LanguageSwitch from './LanguageSwitch'
 
-export default function TopBar({ title, mobileTitle, children, showUserMenu = false, showNotifications = false, onNotificationClick }) {
+/** Renders NotificationButton only on lg+ screens (≥1024px). Unmounts on mobile to avoid duplicate Supabase channel subscriptions. */
+function DesktopOnlyNotifButton({ onNotificationClick }) {
+  const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= 1024)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const handler = (e) => setIsDesktop(e.matches)
+    mq.addEventListener('change', handler)
+    setIsDesktop(mq.matches)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
+  if (!isDesktop) return null
+  return <NotificationButton onNotificationClick={onNotificationClick} />
+}
+
+export default function TopBar({ title, mobileTitle, children, showUserMenu = false, showNotifications = false, onNotificationClick, hideMobile = false }) {
   const [showMenu, setShowMenu] = useState(false)
   const [showSignOutModal, setShowSignOutModal] = useState(false)
   const { user, profile, signOut } = useAuth()
@@ -22,16 +36,18 @@ export default function TopBar({ title, mobileTitle, children, showUserMenu = fa
 
   return (
     <>
-      <header className="h-14 md:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 md:px-6 sticky top-0 z-40">
+      <header className={`h-14 md:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 md:px-6 sticky top-0 z-40 ${hideMobile ? 'hidden lg:flex' : 'flex'}`}>
         <h1 className="text-base md:text-lg font-semibold text-gray-900 md:hidden">{mobileTitle || title}</h1>
         <h1 className="hidden md:block text-lg font-semibold text-gray-900">{title}</h1>
         <div className="flex items-center gap-2 md:gap-3">
           {/* Language Switch */}
           <LanguageSwitch />
           
-          {/* Notification Button */}
+          {/* Notification Button — when hideMobile, only render on desktop (lg+) via JS check */}
           {showNotifications && (
-            <NotificationButton onNotificationClick={onNotificationClick} />
+            hideMobile
+              ? <DesktopOnlyNotifButton onNotificationClick={onNotificationClick} />
+              : <NotificationButton onNotificationClick={onNotificationClick} />
           )}
           
           {children}

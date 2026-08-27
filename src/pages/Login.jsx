@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { sendPhoneLoginOTP, verifyPhoneLoginOTP, maskPhone } from '../lib/phoneAuth'
 import { supabase } from '../lib/supabase'
+import { Capacitor } from '@capacitor/core'
 import {
   FaShieldAlt, FaUsers, FaBell, FaEye, FaEyeSlash, FaBan,
   FaEnvelope, FaPhone,
@@ -22,6 +23,55 @@ const friendlyError = (err) => {
     if (msg.includes(key)) return friendly
   }
   return 'Something went wrong. Please try again.'
+}
+
+/* ── Login-attempt constants ── */
+const MAX_ATTEMPTS    = 4
+const LOCKOUT_MINUTES = 30
+
+/* ── Format a locked_until timestamp into a human-readable countdown ── */
+function formatUnlockTime(lockedUntil) {
+  if (!lockedUntil) return ''
+  const diff = new Date(lockedUntil).getTime() - Date.now()
+  if (diff <= 0) return ''
+  const mins = Math.ceil(diff / 60000)
+  return mins <= 1 ? 'less than a minute' : `${mins} minutes`
+}
+
+/* ── sessionStorage fallback counter (used when DB migration not yet run) ──
+   Key: `la:<email>`  →  JSON { attempts, lockedUntil }
+   Persists across page refreshes within the same tab session.
+   Cleared automatically when the tab is closed.                          ── */
+const SESSION_KEY = (email) => `la:${email}`
+
+function sessionGetAttempts(email) {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY(email))
+    if (!raw) return { attempts: 0, lockedUntil: null }
+    const obj = JSON.parse(raw)
+    // Expired lock — reset
+    if (obj.lockedUntil && new Date(obj.lockedUntil).getTime() <= Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY(email))
+      return { attempts: 0, lockedUntil: null }
+    }
+    return obj
+  } catch { return { attempts: 0, lockedUntil: null } }
+}
+
+function sessionIncrementAttempts(email) {
+  const current = sessionGetAttempts(email)
+  const attempts = current.attempts + 1
+  const lockedUntil = attempts >= MAX_ATTEMPTS
+    ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000).toISOString()
+    : null
+  try {
+    sessionStorage.setItem(SESSION_KEY(email), JSON.stringify({ attempts, lockedUntil }))
+  } catch { /* storage full — ignore */ }
+  return { attempts, lockedUntil }
+}
+
+function sessionResetAttempts(email) {
+  try { sessionStorage.removeItem(SESSION_KEY(email)) } catch { /* ignore */ }
 }
 
 /* ── Detect mobile (<1024px) ── */
@@ -215,6 +265,7 @@ function MobileLogin({
   wrongPortal, suspendedMsg, showOtpScreen, pendingPhone,
   handleSubmit, handleVerifyOtp, handleBackFromOtp,
   navigate, setSuspendedMsg, setWrongPortal,
+  lockedMsg, attemptsLeft,
 }) {
   return (
     <div className="flex flex-col min-h-screen bg-white">
@@ -244,8 +295,21 @@ function MobileLogin({
             <h1 className="text-[26px] font-extrabold text-gray-900 mb-1">Welcome Back!</h1>
             <p className="text-sm text-gray-500 mb-6">Login to continue</p>
 
-            {/* ── Suspended banner ── */}
-            {suspendedMsg ? (
+            {/* ── Account locked banner ── */}
+            {lockedMsg ? (
+              <div className="mb-4 rounded-2xl border border-orange-200 bg-orange-50 p-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center flex-shrink-0">
+                    <FaBan className="text-white text-sm" />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-bold text-orange-900 mb-1">Account Temporarily Locked</p>
+                    <p className="text-xs text-orange-800 leading-relaxed">{lockedMsg}</p>
+                  </div>
+                </div>
+              </div>
+            ) : suspendedMsg ? (
+              /* ── Suspended banner ── */
               <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4">
                 <div className="flex items-start gap-3">
                   <div className="w-9 h-9 rounded-full bg-red-600 flex items-center justify-center flex-shrink-0">
@@ -297,6 +361,15 @@ function MobileLogin({
                 {error && (
                   <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-100 text-red-700 text-sm">
                     {error}
+                  </div>
+                )}
+
+                {/* Attempts-remaining warning (shown after 1st failure, email mode) */}
+                {attemptsLeft !== null && attemptsLeft > 0 && form.mode === 'email' && (
+                  <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                    {attemptsLeft === 1
+                      ? '⚠ 1 attempt remaining before your account is temporarily locked.'
+                      : `⚠ ${attemptsLeft} attempts remaining before your account is temporarily locked.`}
                   </div>
                 )}
 
@@ -398,7 +471,7 @@ function MobileLogin({
                   {/* Submit button */}
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || !!lockedMsg}
                     className="w-full py-4 bg-blue-600 text-white font-bold text-[15px] rounded-2xl shadow-lg shadow-blue-200 disabled:opacity-60 active:scale-95 transition-all mt-2 flex items-center justify-center gap-2"
                   >
                     {submitting && (
@@ -475,6 +548,7 @@ function DesktopLogin({
   wrongPortal, suspendedMsg, showOtpScreen, pendingPhone,
   handleSubmit, handleVerifyOtp, handleBackFromOtp,
   navigate, setSuspendedMsg, setWrongPortal,
+  lockedMsg, attemptsLeft,
 }) {
   return (
     <div
@@ -533,8 +607,20 @@ function DesktopLogin({
                   <p className="text-gray-600 text-sm">Enter your credentials to access your account</p>
                 </div>
 
-                {/* ── Suspended account banner ── */}
-                {suspendedMsg ? (
+                {/* ── Account locked banner ── */}
+                {lockedMsg ? (
+                  <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-full bg-orange-500 flex items-center justify-center flex-shrink-0">
+                        <FaBan className="text-white text-sm" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-bold text-orange-900 mb-1">Account Temporarily Locked</p>
+                        <p className="text-xs text-orange-800 leading-relaxed">{lockedMsg}</p>
+                      </div>
+                    </div>
+                  </div>
+                ) : suspendedMsg ? (
                   <div className="mb-2 rounded-xl border border-red-200 bg-red-50 p-4">
                     <div className="flex items-start gap-3">
                       <div className="w-9 h-9 rounded-full bg-red-600 flex items-center justify-center flex-shrink-0">
@@ -582,6 +668,15 @@ function DesktopLogin({
                   <>
                     {error && (
                       <div className="mb-4 p-3 rounded bg-red-100 text-red-800 text-sm">{error}</div>
+                    )}
+
+                    {/* Attempts-remaining warning (shown after 1st failure, email mode) */}
+                    {attemptsLeft !== null && attemptsLeft > 0 && form.mode === 'email' && (
+                      <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                        {attemptsLeft === 1
+                          ? '⚠ 1 attempt remaining before your account is temporarily locked.'
+                          : `⚠ ${attemptsLeft} attempts remaining before your account is temporarily locked.`}
+                      </div>
                     )}
 
                     <form onSubmit={handleSubmit} className="space-y-0">
@@ -657,7 +752,7 @@ function DesktopLogin({
 
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || !!lockedMsg}
                         className="w-full py-2 bg-blue-700 text-white rounded font-medium hover:bg-blue-800 disabled:opacity-50 mt-6 flex items-center justify-center gap-2"
                       >
                         {submitting && (
@@ -689,7 +784,7 @@ function DesktopLogin({
             )}
           </div>
         </div>
-        <button onClick={() => navigate('/')} className="text-sm text-gray-600 hover:text-gray-900 mt-6 mx-auto block">
+        <button onClick={() => navigate('/')} className="text-sm text-white hover:text-white/80 mt-6 mx-auto block">
           ← Back to home
         </button>
       </div>
@@ -711,6 +806,8 @@ export default function Login() {
   const [showPassword, setShowPassword]   = useState(false)
   const [wrongPortal, setWrongPortal]     = useState(false)
   const [suspendedMsg, setSuspendedMsg]   = useState('')
+  const [lockedMsg, setLockedMsg]         = useState('')   // account locked banner
+  const [attemptsLeft, setAttemptsLeft]   = useState(null) // warning counter
   const [isMobile, setIsMobile]           = useState(isMobileScreen)
 
   // Responsive detection
@@ -720,10 +817,19 @@ export default function Login() {
     return () => window.removeEventListener('resize', handler)
   }, [])
 
-  // Redirect already-signed-in residents to dashboard
+  // Redirect already-signed-in residents to dashboard.
+  // On the Capacitor APK: always redirect (session is preserved across app closes).
+  // On web browser: only redirect if the user actively signed in during this tab session
+  // (activeWebSession is stamped by signIn/verifyOtp). A fresh tab that still has a
+  // Supabase session in localStorage must NOT be auto-redirected — the user should see
+  // the landing page and choose to log in again.
   useEffect(() => {
     if (!loading && user && profile && profile.role !== 'admin') {
-      navigate('/dashboard', { replace: true })
+      const isNative = (() => { try { return Capacitor.isNativePlatform() } catch { return false } })()
+      const hasActiveSession = !!sessionStorage.getItem('activeWebSession')
+      if (isNative || hasActiveSession) {
+        navigate('/dashboard', { replace: true })
+      }
     }
   }, [user, profile, loading, navigate])
 
@@ -755,6 +861,7 @@ export default function Login() {
     setError('')
     setWrongPortal(false)
     setSuspendedMsg('')
+    setLockedMsg('')
     setSubmitting(true)
 
     try {
@@ -769,20 +876,22 @@ export default function Login() {
         return
       }
 
-      // ── Email login (UNCHANGED) ────────────────────────────────────────────
+      // ── Email login ────────────────────────────────────────────────────────
       const email = form.email.trim().toLowerCase()
       const { data: profileRow } = await supabase
         .from('profiles')
-        .select('role, is_suspended, suspension_expires_at, suspension_reason')
+        .select('role, is_suspended, suspension_expires_at, suspension_reason, login_attempts, locked_until')
         .eq('email', email)
         .maybeSingle()
 
+      // Wrong portal check
       if (profileRow?.role === 'admin') {
         setSubmitting(false)
         setWrongPortal(true)
         return
       }
 
+      // Suspension check
       if (profileRow?.is_suspended) {
         const expiresAt = profileRow.suspension_expires_at
         const stillActive = !expiresAt || new Date(expiresAt).getTime() > Date.now()
@@ -797,9 +906,67 @@ export default function Login() {
         }
       }
 
-      const { error } = await signIn({ email, password: form.password.trim() })
+      // Lockout check — DB first, session fallback
+      const sessionState = sessionGetAttempts(email)
+      const dbLocked = profileRow?.locked_until && new Date(profileRow.locked_until).getTime() > Date.now()
+      const sessionLocked = sessionState.lockedUntil && new Date(sessionState.lockedUntil).getTime() > Date.now()
+
+      if (dbLocked || sessionLocked) {
+        setSubmitting(false)
+        const lockTime = dbLocked ? profileRow.locked_until : sessionState.lockedUntil
+        const timeLeft = formatUnlockTime(lockTime)
+        setLockedMsg(
+          `Too many failed login attempts. Please try again${timeLeft ? ` in ${timeLeft}` : ' later'}.`
+        )
+        return
+      }
+
+      // Attempt sign-in
+      const { error: signInError } = await signIn({ email, password: form.password.trim() })
+
+      if (signInError) {
+        // Try DB increment first; fall back to sessionStorage if RPC unavailable
+        let newAttempts    = null
+        let newLockedUntil = null
+
+        try {
+          const { data: attemptData, error: rpcError } = await supabase
+            .rpc('increment_login_attempts', { p_email: email })
+
+          if (!rpcError && attemptData?.[0]) {
+            newAttempts    = attemptData[0].attempts
+            newLockedUntil = attemptData[0].locked_until
+          } else {
+            // DB function not available — use session fallback
+            const fallback = sessionIncrementAttempts(email)
+            newAttempts    = fallback.attempts
+            newLockedUntil = fallback.lockedUntil
+          }
+        } catch {
+          const fallback = sessionIncrementAttempts(email)
+          newAttempts    = fallback.attempts
+          newLockedUntil = fallback.lockedUntil
+        }
+
+        setSubmitting(false)
+
+        if (newLockedUntil && new Date(newLockedUntil).getTime() > Date.now()) {
+          setAttemptsLeft(0)
+          setLockedMsg(`Too many failed login attempts. Please try again in ${LOCKOUT_MINUTES} minutes.`)
+          setError('')
+        } else {
+          const remaining = newAttempts !== null ? MAX_ATTEMPTS - newAttempts : null
+          setAttemptsLeft(remaining !== null && remaining > 0 ? remaining : null)
+          setError(friendlyError(signInError))
+        }
+        return
+      }
+
+      // ── Success: reset counters ───────────────────────────────────────────
+      sessionResetAttempts(email)
+      try { await supabase.rpc('reset_login_attempts', { p_email: email }) } catch { /* non-critical */ }
+      setAttemptsLeft(null)
       setSubmitting(false)
-      if (error) setError(friendlyError(error))
 
     } catch {
       setSubmitting(false)
@@ -814,6 +981,7 @@ export default function Login() {
     wrongPortal, suspendedMsg, showOtpScreen, pendingPhone,
     handleSubmit, handleVerifyOtp, handleBackFromOtp,
     navigate, setSuspendedMsg, setWrongPortal,
+    lockedMsg, attemptsLeft,
   }
 
   return isMobile

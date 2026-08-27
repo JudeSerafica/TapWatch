@@ -1,5 +1,6 @@
 import { createContext, useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { Capacitor } from '@capacitor/core'
 
 const AuthContext = createContext()
 
@@ -249,25 +250,39 @@ export function AuthProvider({ children }) {
 
   const signOut = async () => {
     try {
-      // Clear all storage
+      // Always clear sessionStorage — this clears activeWebSession and splashShown.
       sessionStorage.clear()
-      localStorage.clear()
-      
-      // Clear local state first
+
+      // On web: also wipe localStorage so the Supabase token is gone from the
+      // browser. When the user reopens the site, there is no stored session to
+      // accidentally restore and ProtectedLanding will show the Landing Page.
+      //
+      // On the Capacitor APK: do NOT wipe localStorage here. We only want to
+      // invalidate the current token locally; if the user signed out on purpose
+      // the Supabase signOut below handles clearing the stored token. Keeping
+      // localStorage intact for other app data (offline queue, prefs, etc.).
+      const isNative = (() => { try { return Capacitor.isNativePlatform() } catch { return false } })()
+      if (!isNative) {
+        localStorage.clear()
+      }
+
+      // Clear local React state first so the UI updates immediately.
       setUser(null)
       setProfile(null)
 
-      // Sign out from Supabase
-      await supabase.auth.signOut({ scope: 'global' })
+      // 'local' scope: invalidates only this device's refresh token.
+      // We no longer use 'global' scope — that would revoke tokens on every
+      // other device/browser the resident is signed into, which is unexpected.
+      await supabase.auth.signOut({ scope: 'local' })
 
-      // Navigate without a full page reload so there is no loading flash.
-      // We use location.replace so the current page is removed from history.
-      window.location.replace('/login')
-      
+      // Hard redirect so all in-memory state is fully reset.
+      // replace() removes the current page from browser history.
+      window.location.replace('/')
+
       return { error: null }
     } catch (error) {
       console.error('Sign out error:', error)
-      window.location.replace('/login')
+      window.location.replace('/')
       return { error: error.message }
     }
   }
