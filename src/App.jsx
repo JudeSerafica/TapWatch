@@ -167,13 +167,22 @@ function AuthRoute({ children }) {
   return children
 }
 
-// Stamp the session when user is on any protected route within the same tab.
-// This ensures navigating back to "/" within the same tab still redirects to dashboard.
+// Stamp the session when user is on any PROTECTED route within the same tab.
+// Explicitly excludes the landing page ("/") so that a freshly-opened browser tab
+// that still has a Supabase session in localStorage is NOT auto-redirected to the
+// dashboard — the user must actively navigate past the landing page first.
+// On the Capacitor APK this stamp is irrelevant (isNativeApp() always redirects),
+// but it is harmless to set it there as well.
 function SessionStamp() {
   const { user } = useAuth()
   const location = useLocation()
   useEffect(() => {
-    if (user) sessionStorage.setItem('activeWebSession', '1')
+    // Only stamp when the user is on a route that is past the landing page.
+    // "/" itself must never trigger the stamp — that would cause an immediate
+    // redirect loop on a fresh browser tab with a stale localStorage session.
+    if (user && location.pathname !== '/') {
+      sessionStorage.setItem('activeWebSession', '1')
+    }
   }, [user, location.pathname])
   return null
 }
