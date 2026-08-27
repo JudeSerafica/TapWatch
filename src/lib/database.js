@@ -307,7 +307,7 @@ export const subscribeToIncidents = (callback) => {
 
 export const subscribeToIncident = (id, callback) => {
   return supabase
-    .channel(`incident-${id}`)
+    .channel(`incident-${id}-${Date.now()}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents', filter: `id=eq.${id}` }, (payload) => {
       callback(payload)
     })
@@ -581,7 +581,7 @@ export const markNotificationRead = async (notificationId) => {
 
 export const subscribeToNotifications = (userId, callback) => {
   return supabase
-    .channel(`notifications-${userId}`)
+    .channel(`notifications-${userId}-${Date.now()}`)
     .on('postgres_changes', { 
       event: 'INSERT', 
       schema: 'public', 

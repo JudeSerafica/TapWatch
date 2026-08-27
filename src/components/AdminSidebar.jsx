@@ -28,9 +28,11 @@ export default function AdminSidebar() {
   useEffect(() => {
     loadPendingCount()
     
-    // Subscribe to real-time updates on user_verifications table
-    const subscription = supabase
-      .channel('public:user_verifications')
+    // Use a unique channel name per mount to prevent Supabase from rejecting
+    // duplicate channel registrations on re-mount (e.g. sidebar re-renders).
+    const channelName = `public:user_verifications-${Date.now()}`
+    const channel = supabase
+      .channel(channelName)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'user_verifications' },
@@ -46,7 +48,7 @@ export default function AdminSidebar() {
 
     return () => {
       clearInterval(interval)
-      subscription.unsubscribe()
+      supabase.removeChannel(channel)
     }
   }, [])
 

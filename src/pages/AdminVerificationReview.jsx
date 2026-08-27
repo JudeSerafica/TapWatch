@@ -38,8 +38,9 @@ export default function AdminVerificationReview() {
     loadData()
 
     // Re-fetch verified users list when any profile verification_status changes
-    const subscription = supabase
-      .channel('profiles-verification')
+    const channelName = `profiles-verification-${Date.now()}`
+    const channel = supabase
+      .channel(channelName)
       .on('postgres_changes', {
         event: 'UPDATE',
         schema: 'public',
@@ -49,7 +50,7 @@ export default function AdminVerificationReview() {
       })
       .subscribe()
 
-    return () => subscription.unsubscribe()
+    return () => supabase.removeChannel(channel)
   }, [profile])
 
   const loadData = async () => {

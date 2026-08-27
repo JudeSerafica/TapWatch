@@ -53,12 +53,12 @@ export default function SuspendedScreen({ profile }) {
 
             {/* details box */}
             <div className="bg-red-50 rounded-xl border border-red-200 p-5 text-left space-y-3 mb-6">
-              {reason && (
-                <div>
-                  <p className="text-[11px] font-semibold text-red-500 uppercase tracking-wider mb-0.5">Reason</p>
-                  <p className="text-sm text-red-900 leading-relaxed">{reason}</p>
-                </div>
-              )}
+              <div>
+                <p className="text-[11px] font-semibold text-red-500 uppercase tracking-wider mb-0.5">Reason</p>
+                <p className="text-sm text-red-900 leading-relaxed">
+                  {reason || 'No specific reason was provided by the administrator.'}
+                </p>
+              </div>
 
               {isTemporary ? (
                 <>

@@ -27,9 +27,12 @@ export default function NotificationButton({ onNotificationClick }) {
 
     fetchUnreadCount()
 
-    // Subscribe to real-time changes for notifications
-    const subscription = supabase
-      .channel(`notifications-${profile.id}`)
+    // Use a unique channel name per mount to avoid Supabase rejecting
+    // duplicate channel registrations when the component re-mounts
+    // (e.g. navigating between pages while the subscription is still alive).
+    const channelName = `notifications-${profile.id}-${Date.now()}`
+    const channel = supabase
+      .channel(channelName)
       .on(
         'postgres_changes',
         {
@@ -38,7 +41,7 @@ export default function NotificationButton({ onNotificationClick }) {
           table: 'notifications',
           filter: `user_id=eq.${profile.id}`
         },
-        (payload) => {
+        () => {
           // Refetch count on any change
           fetchUnreadCount()
         }
@@ -57,7 +60,7 @@ export default function NotificationButton({ onNotificationClick }) {
     window.addEventListener('notificationUnreadUpdate', handleUnreadUpdate)
 
     return () => {
-      subscription.unsubscribe()
+      supabase.removeChannel(channel)
       window.removeEventListener('notificationUnreadUpdate', handleUnreadUpdate)
     }
   }, [profile?.id])

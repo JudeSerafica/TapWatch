@@ -75,7 +75,7 @@ export function useCallManager() {
     if (!activeCall?.id) return
 
     const callStatusChannel = supabase
-      .channel(`call-status:${activeCall.id}`)
+      .channel(`call-status:${activeCall.id}-${Date.now()}`)
       .on('postgres_changes',
         {
           event: 'UPDATE',

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Users, Search, Filter, Shield, CheckCircle, XCircle, AlertTriangle,
   MoreVertical, Eye, FileText, UserCheck, UserX, Trash2, ChevronDown,
@@ -506,6 +507,7 @@ function UserProfileDrawer({ user, onClose, onAction }) {
             </div>
           )}
           {[
+            { label:'Resident ID', value: user.resident_id||'—' },
             { label:'Email',      value: user.email||'—' },
             { label:'Phone',      value: user.phone||'—' },
             { label:'Purok',      value: user.purok?(user.purok.toLowerCase().startsWith('purok')?user.purok:`Purok ${user.purok}`):'—' },
@@ -559,9 +561,36 @@ function UserProfileDrawer({ user, onClose, onAction }) {
 
 /* ─── row action menu ────────────────────────────── */
 function ActionMenu({ user, onAction, onViewProfile }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen]       = useState(false)
+  const [menuStyle, setMenuStyle] = useState({})
+  const btnRef = useRef(null)
   const isVerified = user.verification_status==='verified'||user.verification_status==='trusted'
   const suspended  = isActivelySuspended(user)
+
+  const handleOpen = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect()
+      const menuHeight = 220 // approximate max height of the dropdown
+      const spaceBelow = window.innerHeight - rect.bottom
+
+      if (spaceBelow < menuHeight) {
+        // Not enough space below — open upward
+        setMenuStyle({
+          position: 'fixed',
+          bottom: window.innerHeight - rect.top,
+          right: window.innerWidth - rect.right,
+        })
+      } else {
+        // Enough space below — open downward
+        setMenuStyle({
+          position: 'fixed',
+          top: rect.bottom + 4,
+          right: window.innerWidth - rect.right,
+        })
+      }
+    }
+    setOpen(v => !v)
+  }
 
   const items = [
     { icon:Eye,       label:'View Profile',        key:'view',               cls:'text-gray-700' },
@@ -582,14 +611,19 @@ function ActionMenu({ user, onAction, onViewProfile }) {
 
   return (
     <div className="relative">
-      <button onClick={()=>setOpen(v=>!v)}
+      <button ref={btnRef} onClick={handleOpen}
         className="p-1.5 hover:bg-gray-100 rounded-lg transition text-gray-500 hover:text-gray-700">
         <MoreVertical size={15}/>
       </button>
-      {open && (
+      {open && createPortal(
         <>
-          <div className="fixed inset-0 z-40" onClick={()=>setOpen(false)}/>
-          <div className="absolute right-0 top-8 z-50 bg-white rounded-xl shadow-2xl border border-gray-100 w-52 py-1.5 overflow-hidden">
+          {/* backdrop */}
+          <div className="fixed inset-0 z-[9998]" onClick={()=>setOpen(false)}/>
+          {/* menu — rendered directly in body, never clipped by table overflow */}
+          <div
+            style={menuStyle}
+            className="z-[9999] bg-white rounded-xl shadow-2xl border border-gray-100 w-52 py-1.5 overflow-hidden"
+          >
             {items.map(({icon:Icon,label,key,cls})=>(
               <button key={key}
                 onClick={()=>{ setOpen(false); key==='view' ? onViewProfile(user) : onAction(key,user) }}
@@ -598,7 +632,8 @@ function ActionMenu({ user, onAction, onViewProfile }) {
               </button>
             ))}
           </div>
-        </>
+        </>,
+        document.body
       )}
     </div>
   )
@@ -699,7 +734,7 @@ export default function ManageUsers() {
     try {
       const { data: profiles, error: profErr } = await supabase
         .from('profiles')
-        .select('id, full_name, email, phone, purok, address, role, verification_status, created_at, updated_at, is_suspended, suspension_started_at, suspension_expires_at, suspension_reason, suspended_by')
+        .select('id, resident_id, full_name, email, phone, purok, address, role, verification_status, created_at, updated_at, is_suspended, suspension_started_at, suspension_expires_at, suspension_reason, suspended_by')
         .order('created_at', { ascending: false })
 
       if (profErr) throw profErr

@@ -417,7 +417,7 @@ export const getFollowUpStatistics = async (timeRange = '30d') => {
  */
 export const subscribeToFollowUps = (incidentId, callback) => {
   const channel = supabase
-    .channel(`followups-${incidentId}`)
+    .channel(`followups-${incidentId}-${Date.now()}`)
     .on(
       'postgres_changes',
       {
