@@ -29,6 +29,10 @@
       "dest": "/version.json"
     },
     {
+      "src": "/api/phone/([a-z-]+)",
+      "dest": "/api/phone?action=$1"
+    },
+    {
       "src": "/api/(.*)",
       "dest": "/api/$1"
     },

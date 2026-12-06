@@ -11,7 +11,7 @@
  *  - Phone number is normalised to E.164 before any operation.
  */
 
-import { withEnvelope } from '../_lib/envelope.js'
+import { withEnvelope } from '../envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 // In-memory rate-limit store (resets on server restart; fine for serverless cold starts)

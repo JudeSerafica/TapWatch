@@ -11,7 +11,7 @@
  *  - Only the sanitised session tokens are returned (no raw user data).
  */
 
-import { withEnvelope } from '../_lib/envelope.js'
+import { withEnvelope } from '../envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 // In-memory brute-force guard

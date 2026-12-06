@@ -12,7 +12,7 @@
  *  - Service-role key stays on the server.
  */
 
-import { withEnvelope } from '../_lib/envelope.js'
+import { withEnvelope } from '../envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 const attemptStore = new Map() // e164 → { count, resetAt }

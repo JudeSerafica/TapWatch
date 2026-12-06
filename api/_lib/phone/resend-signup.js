@@ -9,7 +9,7 @@
  *  - Service-role key never leaves the server.
  */
 
-import { withEnvelope } from '../_lib/envelope.js'
+import { withEnvelope } from '../envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 const sendCooldown = new Map() // e164 → timestamp
