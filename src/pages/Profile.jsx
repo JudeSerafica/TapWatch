@@ -12,6 +12,7 @@ import ResidentSidebar from '../components/ResidentSidebar'
 import MobileBottomNav from '../components/MobileBottomNav'
 import TopBar from '../components/TopBar'
 import ResidentIDCard from '../components/ResidentIDCard'
+import { SkeletonListItem } from '../components/ui/skeleton'
 
 // ─────────────────────────────────────────────
 // Small helpers
@@ -97,18 +98,9 @@ function InfoRow({ icon: Icon, label, value, showVerified = false, onClick, isCl
   )
 }
 
-/** Skeleton pulse row */
+/** Skeleton pulse row — delegates to shared SkeletonListItem */
 function SkeletonRow() {
-  return (
-    <div className="flex items-center gap-3 px-4 py-4 border-b border-gray-100 animate-pulse">
-      <div className="w-10 h-10 rounded-xl bg-gray-100 flex-shrink-0" />
-      <div className="flex-1 space-y-2">
-        <div className="h-2.5 bg-gray-100 rounded w-20" />
-        <div className="h-4 bg-gray-100 rounded w-40" />
-      </div>
-      <div className="h-6 w-20 bg-gray-100 rounded-full" />
-    </div>
-  )
+  return <SkeletonListItem showAvatar={true} showBadge={true} />
 }
 
 // ─────────────────────────────────────────────

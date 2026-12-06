@@ -11,6 +11,7 @@
  *  - Phone number is normalised to E.164 before any operation.
  */
 
+import { withEnvelope } from '../_lib/envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 // In-memory rate-limit store (resets on server restart; fine for serverless cold starts)
@@ -33,7 +34,7 @@ function normalizePH(raw) {
   return null // invalid
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -78,7 +79,12 @@ export default async function handler(req, res) {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
-  const { error } = await supabase.auth.signInWithOtp({ phone: e164 })
+  // shouldCreateUser: false — login must not silently create accounts;
+  // new numbers have to go through /api/phone/signup.
+  const { error } = await supabase.auth.signInWithOtp({
+    phone: e164,
+    options: { shouldCreateUser: false },
+  })
 
   if (error) {
     console.error('[phone/send-otp] Supabase error:', error.message)
@@ -88,7 +94,7 @@ export default async function handler(req, res) {
     if (msg.includes('rate limit') || msg.includes('too many')) {
       return res.status(429).json({ error: 'Too many OTP requests. Please wait a moment and try again.' })
     }
-    if (msg.includes('not found') || msg.includes('not exist')) {
+    if (msg.includes('not found') || msg.includes('not exist') || msg.includes('Signups not allowed')) {
       return res.status(400).json({ error: 'No account found for this number. Please sign up first.' })
     }
     return res.status(400).json({ error: 'Failed to send OTP. Please check your number and try again.' })
@@ -109,3 +115,5 @@ export default async function handler(req, res) {
     phone: e164, // masked display: caller should mask it
   })
 }
+
+export default withEnvelope(handler)

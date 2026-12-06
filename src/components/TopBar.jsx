@@ -150,17 +150,6 @@ export default function TopBar({ title, mobileTitle, children, showUserMenu = fa
 
                     {/* Menu Items */}
                     <div className="py-2">
-                      {/* System Settings Button */}
-                      <button
-                        onClick={() => {
-                          setShowMenu(false)
-                          navigate('/admin-settings')
-                        }}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition"
-                      >
-                        <Settings size={18} />
-                        <span>System Settings</span>
-                      </button>
 
                       {/* Sign Out Button */}
                       <button

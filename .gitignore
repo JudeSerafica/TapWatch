@@ -28,3 +28,6 @@ dist-ssr
 .env
 .env.local
 .env.production
+
+# Local JDK accidentally placed in the migrations folder - never commit
+supabase/migrations/oracleJdk-27/

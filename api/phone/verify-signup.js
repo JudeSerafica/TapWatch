@@ -12,6 +12,7 @@
  *  - Service-role key stays on the server.
  */
 
+import { withEnvelope } from '../_lib/envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 const attemptStore = new Map() // e164 → { count, resetAt }
@@ -25,7 +26,7 @@ function normalizePH(raw) {
   return null
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -102,18 +103,19 @@ export default async function handler(req, res) {
   // Use service role so we can write even before the RLS session is propagated.
   const fullName = (name || '').trim() || authUser.user_metadata?.full_name || 'Resident'
 
-  await supabase
-    .from('profiles')
-    .upsert(
-      {
-        id:         authUser.id,
-        full_name:  fullName,
-        phone:      e164,
-        role:       'resident',
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'id', ignoreDuplicates: false }
-    )
+  // Never touch role on an existing profile — a valid login OTP also passes
+  // verifyOtp here, and must not demote an admin/responder.
+  const { data: existing } = await supabase
+    .from('profiles').select('id').eq('id', authUser.id).maybeSingle()
+
+  const { error: profileError } = existing
+    ? await supabase.from('profiles')
+        .update({ phone: e164, updated_at: new Date().toISOString() })
+        .eq('id', authUser.id)
+    : await supabase.from('profiles')
+        .insert({ id: authUser.id, full_name: fullName, phone: e164, role: 'resident' })
+
+  if (profileError) console.error('[phone/verify-signup] Profile error:', profileError.message)
 
   attemptStore.delete(e164)
 
@@ -128,3 +130,5 @@ export default async function handler(req, res) {
     },
   })
 }
+
+export default withEnvelope(handler)

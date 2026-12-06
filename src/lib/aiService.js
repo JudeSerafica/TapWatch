@@ -9,8 +9,41 @@
  * Fallback: Keyword-based rule matching
  */
 
-// Empty string = relative URLs → works via Vite proxy locally and Vercel serverless in production
-const SERVER_BASE = ''
+import { supabase } from './supabase'
+import { secureFetch } from './secureApi'
+
+// The AI proxy requires a signed-in user; requests go out encrypted
+// (secureFetch) with the Supabase access token.
+async function accessToken() {
+  const { data: { session } } = await supabase.auth.getSession()
+  return session?.access_token
+}
+
+// Encryption adds ~35% to the body and Vercel caps requests at 4.5 MB, so
+// photos are downscaled to a JPEG of at most MAX_IMAGE_DIM px before upload.
+const MAX_IMAGE_DIM = 1280
+async function shrinkImageDataUrl(dataUrl) {
+  if (typeof document === 'undefined') return dataUrl
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image()
+      i.onload = () => resolve(i)
+      i.onerror = reject
+      i.src = dataUrl
+    })
+    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width, img.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(img.width * scale))
+    canvas.height = Math.max(1, Math.round(img.height * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return dataUrl
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const out = canvas.toDataURL('image/jpeg', 0.82)
+    return out.length < dataUrl.length ? out : dataUrl
+  } catch {
+    return dataUrl
+  }
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -35,19 +68,14 @@ export const classifyTextWithOpenAI = async (description) => {
   }
 
   try {
-    const res = await fetch(`${SERVER_BASE}/api/ai/classify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ description })
-    })
+    const res = await secureFetch('/api/ai/classify', { description }, { token: await accessToken() })
 
     if (!res.ok) {
-      const err = await res.text()
-      console.error('AI classify proxy error:', res.status, err.substring(0, 200))
+      console.error('AI classify proxy error:', res.status, res.data?.error)
       throw new Error(`classify ${res.status}`)
     }
 
-    const data   = await res.json()
+    const data   = res.data
     const result = extractJSON(data.content)
     console.log('✅ OpenAI text classification:', result)
     return result
@@ -73,19 +101,18 @@ export const analyzeImageWithOpenAI = async (imageDataUrl) => {
   }
 
   try {
-    const res = await fetch(`${SERVER_BASE}/api/ai/analyze-image`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageDataUrl })
-    })
+    const res = await secureFetch(
+      '/api/ai/analyze-image',
+      { imageDataUrl: await shrinkImageDataUrl(imageDataUrl) },
+      { token: await accessToken() },
+    )
 
     if (!res.ok) {
-      const err = await res.text()
-      console.error('AI analyze-image proxy error:', res.status, err.substring(0, 200))
+      console.error('AI analyze-image proxy error:', res.status, res.data?.error)
       throw new Error(`analyze-image ${res.status}`)
     }
 
-    const data   = await res.json()
+    const data   = res.data
     const result = extractJSON(data.content)
     console.log('✅ OpenAI image analysis:', result)
     return result

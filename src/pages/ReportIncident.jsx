@@ -29,6 +29,8 @@ import { useAuth } from '../context/useAuth'
 import { useSidebar } from '../context/SidebarContext'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { createIncident, checkDuplicateIncident } from '../lib/database'
+import { queryClient } from '../lib/queryClient'
+import { queryKeys } from '../lib/queryKeys'
 import { notifyAllAdmins } from '../lib/notificationService'
 import { playReportAlarm } from '../lib/alarmService'
 import { analyzeIncident, isEmergency, getRecommendedActions, checkImageAuthenticity } from '../lib/aiService'
@@ -888,6 +890,15 @@ const uploadMedia = async () => {
     }
 
     console.log('Report submitted:', data)
+
+    // Show the new report on the dashboard immediately, then refetch so
+    // server-computed fields (author names etc.) fill in
+    if (data) {
+      queryClient.setQueryData(queryKeys.incidents(), (old) =>
+        old ? [data, ...old.filter((i) => i.id !== data.id)] : old
+      )
+    }
+    queryClient.invalidateQueries({ queryKey: queryKeys.incidents() })
 
     // 🔊 Play report alarm sound for admin notification
     playReportAlarm()

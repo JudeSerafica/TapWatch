@@ -3,7 +3,7 @@
  * Enables communication between reporters and responders
  */
 
-import { supabase } from './supabase'
+import { supabase, uniqueChannelName } from './supabase'
 import { sendSMS, SMSTemplates } from './smsService'
 import { createNotification } from './notificationService'
 
@@ -417,7 +417,7 @@ export const getFollowUpStatistics = async (timeRange = '30d') => {
  */
 export const subscribeToFollowUps = (incidentId, callback) => {
   const channel = supabase
-    .channel(`followups-${incidentId}-${Date.now()}`)
+    .channel(uniqueChannelName(`followups-${incidentId}`))
     .on(
       'postgres_changes',
       {

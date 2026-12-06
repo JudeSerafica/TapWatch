@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
-import { supabase } from '../lib/supabase'
+import { supabase, uniqueChannelName } from '../lib/supabase'
 import {
   getPendingVerifications,
   reviewVerification,
@@ -13,6 +13,7 @@ import UserVerificationBadge from '../components/UserVerificationBadge'
 import AdminMobileBottomNav from '../components/AdminMobileBottomNav'
 import TopBar from '../components/TopBar'
 import { FiShield, FiCheckCircle, FiXCircle, FiUser, FiMail, FiPhone, FiAward, FiX } from 'react-icons/fi'
+import { Skeleton, SkeletonAvatar, SkeletonCard } from '../components/ui/skeleton'
 
 export default function AdminVerificationReview() {
   const navigate = useNavigate()
@@ -29,6 +30,17 @@ export default function AdminVerificationReview() {
   const [showImageModal, setShowImageModal] = useState(false)
   const [currentImage, setCurrentImage] = useState(null)
   const [loadingImage, setLoadingImage] = useState(false)
+  // ID numbers are stored encrypted; the list only carries a masked value.
+  const [revealedIds, setRevealedIds] = useState({})
+
+  const handleRevealIdNumber = async (verificationId) => {
+    const { data, error } = await supabase.rpc('reveal_id_number', { p_verification_id: verificationId })
+    if (error) {
+      console.error('Reveal ID number error:', error)
+      return
+    }
+    if (data) setRevealedIds(prev => ({ ...prev, [verificationId]: data }))
+  }
 
   useEffect(() => {
     if (profile?.role !== 'admin') {
@@ -38,7 +50,7 @@ export default function AdminVerificationReview() {
     loadData()
 
     // Re-fetch verified users list when any profile verification_status changes
-    const channelName = `profiles-verification-${Date.now()}`
+    const channelName = uniqueChannelName('profiles-verification')
     const channel = supabase
       .channel(channelName)
       .on('postgres_changes', {
@@ -129,14 +141,34 @@ export default function AdminVerificationReview() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-gray-50">
+      <div className="flex min-h-screen bg-gray-50" aria-busy="true" aria-label="Loading verifications">
         <div className="flex-1 pb-16 md:pb-0">
           <TopBar title="Verification Review" showNotifications={true} />
-          <main className="p-4 md:p-6 max-w-6xl mx-auto">
-            <div className="text-center py-12">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-              <p className="mt-4 text-gray-600">Loading verifications...</p>
+          <main className="p-4 md:p-6 max-w-6xl mx-auto space-y-4">
+            {/* Page header */}
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-7 w-52 rounded-lg" />
+              <Skeleton className="h-6 w-16 rounded-full" />
             </div>
+            {/* Pending verification cards */}
+            <div className="space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="bg-white rounded-xl shadow-sm p-4 flex items-center gap-4">
+                  <SkeletonAvatar size="w-14 h-14" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-40 rounded" />
+                    <Skeleton className="h-3 w-56 rounded" />
+                    <Skeleton className="h-3 w-32 rounded" />
+                  </div>
+                  <div className="flex gap-2 flex-shrink-0">
+                    <Skeleton className="h-9 w-20 rounded-xl" />
+                    <Skeleton className="h-9 w-20 rounded-xl" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Leaderboard placeholder */}
+            <SkeletonCard showHeader lines={4} className="max-w-sm" />
           </main>
         </div>
         <AdminMobileBottomNav />
@@ -299,8 +331,17 @@ export default function AdminVerificationReview() {
                         </div>
                         <div>
                           <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 4 }}>ID Number</div>
-                          <div style={{ fontSize: 14, fontWeight: 600, color: '#111827' }}>
-                            {verification.id_number}
+                          <div style={{ fontSize: 14, fontWeight: 600, color: '#111827', display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span>{revealedIds[verification.id] || verification.id_number || '—'}</span>
+                            {verification.id_number && !revealedIds[verification.id] && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevealIdNumber(verification.id)}
+                                style={{ fontSize: 11, fontWeight: 600, color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                              >
+                                Show
+                              </button>
+                            )}
                           </div>
                         </div>
                         <div>

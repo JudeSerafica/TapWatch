@@ -5,6 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Under Vitest, compile JSX with the automatic runtime (no `import React`
+  // needed) so page components can be rendered in tests.
+  ...(process.env.VITEST ? { esbuild: { jsx: 'automatic' } } : {}),
   // Vitest configuration
   test: {
     environment: 'jsdom',

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { IoMdNotificationsOutline } from 'react-icons/io'
 import { useAuth } from '../context/useAuth'
-import { supabase } from '../lib/supabase'
+import { supabase, uniqueChannelName } from '../lib/supabase'
 import NotificationCenter from './NotificationCenter'
 
 export default function NotificationButton({ onNotificationClick }) {
@@ -30,7 +30,7 @@ export default function NotificationButton({ onNotificationClick }) {
     // Use a unique channel name per mount to avoid Supabase rejecting
     // duplicate channel registrations when the component re-mounts
     // (e.g. navigating between pages while the subscription is still alive).
-    const channelName = `notifications-${profile.id}-${Date.now()}`
+    const channelName = uniqueChannelName(`notifications-${profile.id}`)
     const channel = supabase
       .channel(channelName)
       .on(

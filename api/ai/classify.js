@@ -1,31 +1,40 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+import { handleCors, getServiceClient, requireUser } from '../_lib/security.js'
+import { withEnvelope } from '../_lib/envelope.js'
 
-  if (req.method === 'OPTIONS') return res.status(200).end()
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+const MAX_DESCRIPTION_LENGTH = 2000
 
-  const { description } = req.body
-  if (!description) return res.status(400).json({ error: 'description required' })
+async function handler(req, res) {
+  if (handleCors(req, res)) return
 
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured' })
+  const supabase = getServiceClient()
+  if (!supabase) return res.status(500).json({ error: 'Server configuration error.' })
+
+  // Only signed-in users may use the AI proxy (prevents anonymous key abuse)
+  if (!(await requireUser(req, res, supabase))) return
+
+  const { description } = req.body || {}
+  if (typeof description !== 'string' || !description.trim())
+    return res.status(400).json({ error: 'description required' })
+  if (description.length > MAX_DESCRIPTION_LENGTH)
+    return res.status(413).json({ error: 'Description is too long.' })
+
+  const apiKey = process.env.GROQ_API_KEY
+  if (!apiKey) return res.status(500).json({ error: 'AI service not configured.' })
 
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model: 'qwen/qwen3.8-27b',
         messages: [
           {
             role: 'system',
             content:
-              'You are an emergency incident classifier for a barangay in the Philippines. Classify into exactly one of: Crime, Fire, Flood, Accident, Disturbance. Respond with ONLY valid JSON, no markdown.',
+              'You are an emergency incident classifier for a barangay in the Philippines. Classify into exactly one of: Crime, Fire, Flood, Accident, Disturbance. Respond with ONLY valid JSON, no markdown, no thinking tags.',
           },
           {
             role: 'user',
@@ -34,20 +43,26 @@ export default async function handler(req, res) {
         ],
         temperature: 0.2,
         max_tokens: 300,
-        response_format: { type: 'json_object' },
       }),
     })
 
     if (!response.ok) {
       const err = await response.text()
-      console.error('[AI/classify] OpenAI error:', response.status, err.substring(0, 200))
-      return res.status(response.status).json({ error: err })
+      console.error('[AI/classify] Groq error:', response.status, err.substring(0, 200))
+      return res.status(502).json({ error: 'AI service unavailable. Please try again.' })
     }
 
     const data = await response.json()
-    return res.status(200).json({ content: data.choices[0].message.content })
+    let content = data.choices[0].message.content
+
+    // Strip <think>...</think> blocks that some models emit
+    content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+
+    return res.status(200).json({ content })
   } catch (err) {
     console.error('[AI/classify] error:', err.message)
-    return res.status(500).json({ error: err.message })
+    return res.status(500).json({ error: 'AI service unavailable. Please try again.' })
   }
 }
+
+export default withEnvelope(handler)

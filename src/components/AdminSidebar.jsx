@@ -5,7 +5,7 @@ import { useSidebar } from '../context/SidebarContext'
 import { useState, useEffect } from 'react'
 import { getPendingVerifications } from '../lib/userVerification'
 import { MdOutlineAdminPanelSettings } from "react-icons/md"
-import { supabase } from '../lib/supabase'
+import { supabase, uniqueChannelName } from '../lib/supabase'
 
 const navItems = [
   { path: '/admin', label: 'Officials Dashboard', icon: LayoutDashboard },
@@ -30,7 +30,7 @@ export default function AdminSidebar() {
     
     // Use a unique channel name per mount to prevent Supabase from rejecting
     // duplicate channel registrations on re-mount (e.g. sidebar re-renders).
-    const channelName = `public:user_verifications-${Date.now()}`
+    const channelName = uniqueChannelName('public:user_verifications')
     const channel = supabase
       .channel(channelName)
       .on(
@@ -336,56 +336,6 @@ export default function AdminSidebar() {
               </div>
             </div>
           )}
-
-          {/* System Settings Button */}
-          <div className="relative group mb-3">
-            <button
-              onClick={() => navigate('/admin-settings')}
-              className={`
-                w-full flex items-center
-                ${isCollapsed ? 'justify-center px-3 py-3' : 'gap-3 px-4 py-3'}
-                rounded-xl
-                text-sm font-medium
-                transition-all duration-200
-                h-11
-              `}
-              style={{
-                background: isActive('/admin-settings')
-                  ? '#FFFFFF'
-                  : 'transparent',
-                color: isActive('/admin-settings')
-                  ? '#0B4EDB'
-                  : '#FFFFFF',
-                boxShadow: isActive('/admin-settings')
-                  ? '0 8px 25px rgba(0,0,0,0.15)'
-                  : 'none',
-              }}
-            >
-              <MdOutlineAdminPanelSettings size={18} className="flex-shrink-0" />
-              {!isCollapsed && (
-                <span className="flex-1 text-left truncate">System Settings</span>
-              )}
-            </button>
-
-            {/* Tooltip for collapsed state */}
-            {isCollapsed && (
-              <div
-                className="
-                  absolute left-16 top-1/2 -translate-y-1/2
-                  bg-gray-900 text-white text-sm
-                  px-3 py-2 rounded-lg
-                  opacity-0 group-hover:opacity-100
-                  pointer-events-none
-                  transition-opacity duration-200
-                  z-50
-                  whitespace-nowrap
-                  shadow-lg
-                "
-              >
-                System Settings
-              </div>
-            )}
-          </div>
 
           {/* Sign Out Button */}
           <div className="relative group">

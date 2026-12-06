@@ -54,8 +54,6 @@ export default function MobileBottomNav() {
             >
               SOS
             </button>
-            {/* Bottom label */}
-            <span className="text-[10px] font-medium text-gray-400 pb-1.5">SOS</span>
           </div>
 
           {/* Activity — links to verification / activity center */}

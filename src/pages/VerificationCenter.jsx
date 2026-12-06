@@ -12,6 +12,7 @@ import {
 import ResidentSidebar from '../components/ResidentSidebar'
 import MobileBottomNav from '../components/MobileBottomNav'
 import TopBar from '../components/TopBar'
+import { Skeleton, SkeletonCard, SkeletonAvatar } from '../components/ui/skeleton'
 import {
   Shield, CheckCircle, Clock, XCircle, Upload,
   Camera, X, ThumbsUp, ThumbsDown, FileText,
@@ -77,15 +78,19 @@ export default function VerificationCenter() {
       const verRecord     = verificationData.data
 
       if (verRecord) {
-        if (
+        // Always trust the user_verifications table status.
+        // Only override with profileStatus if it indicates a higher level
+        // (verified/trusted) that the verification record hasn't caught up to yet.
+        const profileIsHigher =
           profileStatus &&
           profileStatus !== verRecord.status &&
-          ['verified', 'unverified', 'trusted'].includes(profileStatus)
-        ) {
-          setVerificationStatus({ ...verRecord, status: profileStatus })
-        } else {
-          setVerificationStatus(verRecord)
-        }
+          (profileStatus === 'verified' || profileStatus === 'trusted')
+
+        setVerificationStatus(
+          profileIsHigher
+            ? { ...verRecord, status: profileStatus }
+            : verRecord
+        )
       } else {
         if (profileStatus === 'verified' || profileStatus === 'trusted') {
           setVerificationStatus({ status: profileStatus })
@@ -124,8 +129,9 @@ export default function VerificationCenter() {
       const { error } = await submitIDVerification(profile.id, {
         idType:     formData.idType,
         idNumber:   formData.idNumber,
-        idPhotoUrl: idUpload.url,
-        selfieUrl:  selfieUpload.url,
+        // Storage paths (private bucket) — admins view them via signed URLs.
+        idPhotoUrl: idUpload.path,
+        selfieUrl:  selfieUpload.path,
       })
       if (error) throw error
 
@@ -152,15 +158,30 @@ export default function VerificationCenter() {
   // ─────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-gray-50">
+      <div className="flex min-h-screen bg-gray-50" aria-busy="true" aria-label="Loading verification data">
         <ResidentSidebar />
         <div className={`flex-1 pb-20 md:pb-0 transition-all duration-300 ${isCollapsed ? 'md:ml-16' : 'md:ml-64'}`}>
           <TopBar title="Verification Center" showNotifications={true} />
-          <main className="p-4 md:p-6 max-w-2xl mx-auto">
-            <div className="flex flex-col items-center justify-center py-16 gap-4">
-              <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
-              <p className="text-sm text-gray-400">Loading verification data…</p>
+          <main className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+            {/* Status banner skeleton */}
+            <div className="rounded-2xl overflow-hidden shadow-sm">
+              <Skeleton className="h-40 w-full rounded-2xl" />
             </div>
+            {/* Reputation card skeleton */}
+            <div className="bg-white rounded-2xl shadow-sm p-5 space-y-3">
+              <Skeleton className="h-5 w-36 rounded" />
+              <div className="grid grid-cols-3 gap-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="flex flex-col items-center gap-2 py-3">
+                    <Skeleton className="h-8 w-12 rounded" />
+                    <Skeleton className="h-3 w-16 rounded" />
+                    <Skeleton className="w-8 h-8 rounded-full" />
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* ID type / submit section skeleton */}
+            <SkeletonCard showHeader lines={3} />
           </main>
         </div>
         <MobileBottomNav />
@@ -221,6 +242,12 @@ export default function VerificationCenter() {
                         Active
                       </span>
                     )}
+                    {isPending && (
+                      <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-200 animate-pulse" />
+                        Awaiting Admin
+                      </span>
+                    )}
                   </div>
                   <p className="text-white/80 text-sm mt-0.5">
                     {isVerified
@@ -258,6 +285,103 @@ export default function VerificationCenter() {
                 }
               </p>
             </div>
+
+            {/* ── Pending: waiting message ── */}
+            {isPending && (
+              <div className="px-5 pb-6 pt-5 bg-white border-t border-amber-100 space-y-5">
+
+                {/* Big prominent waiting message */}
+                <div className="flex flex-col items-center text-center gap-3 py-3">
+                  <div className="w-16 h-16 rounded-full bg-amber-100 border-4 border-amber-200 flex items-center justify-center">
+                    <Clock size={32} className="text-amber-500" strokeWidth={2} />
+                  </div>
+                  <div>
+                    <p className="text-base font-extrabold text-gray-900 leading-snug">
+                      Please wait for the admin to approve<br />your verification.
+                    </p>
+                    <p className="text-sm text-gray-500 mt-1">
+                      Your ID and selfie have been submitted successfully.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Submission timestamp */}
+                {verificationStatus?.submitted_at && (
+                  <div className="flex items-center justify-center gap-2 text-xs text-gray-500">
+                    <Clock size={12} className="text-amber-400 flex-shrink-0" />
+                    <span>
+                      Submitted on{' '}
+                      <span className="font-semibold text-gray-700">
+                        {new Date(verificationStatus.submitted_at).toLocaleDateString('en-PH', {
+                          month: 'long', day: 'numeric', year: 'numeric',
+                          hour: 'numeric', minute: '2-digit', hour12: true,
+                        })}
+                      </span>
+                    </span>
+                  </div>
+                )}
+
+                {/* Step timeline */}
+                <div className="space-y-0">
+                  {[
+                    { label: 'Documents submitted',      done: true  },
+                    { label: 'Under admin review',       done: false, active: true },
+                    { label: 'Verification result sent', done: false },
+                  ].map((step, i) => (
+                    <div key={i} className="flex items-start gap-3">
+                      <div className="flex flex-col items-center">
+                        <div className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 border-2 ${
+                          step.done
+                            ? 'bg-green-500 border-green-500'
+                            : step.active
+                            ? 'bg-amber-400 border-amber-400 animate-pulse'
+                            : 'bg-white border-gray-300'
+                        }`}>
+                          {step.done
+                            ? <CheckCircle size={13} className="text-white" strokeWidth={3} />
+                            : step.active
+                            ? <Clock size={12} className="text-white" strokeWidth={2.5} />
+                            : <span className="w-2 h-2 rounded-full bg-gray-300" />
+                          }
+                        </div>
+                        {i < 2 && (
+                          <div className={`w-0.5 h-5 mt-0.5 ${step.done ? 'bg-green-300' : 'bg-gray-200'}`} />
+                        )}
+                      </div>
+                      <p className={`text-sm pt-0.5 pb-4 leading-snug ${
+                        step.done   ? 'text-green-700 font-semibold' :
+                        step.active ? 'text-amber-700 font-bold'     :
+                                      'text-gray-400'
+                      }`}>
+                        {step.label}
+                        {step.active && (
+                          <span className="ml-1.5 text-xs font-normal text-amber-500">
+                            — usually within 24 hrs ⏱
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* ID type chip */}
+                {verificationStatus?.id_type && (
+                  <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-100 rounded-xl text-xs text-amber-800">
+                    <FileText size={13} className="flex-shrink-0 text-amber-500" />
+                    <span>Submitted ID: <span className="font-semibold capitalize">{verificationStatus.id_type.replace(/_/g, ' ')}</span></span>
+                  </div>
+                )}
+
+                {/* Notification reminder */}
+                <div className="flex items-start gap-2.5 px-4 py-3 bg-blue-50 border border-blue-100 rounded-xl">
+                  <AlertCircle size={15} className="text-blue-500 flex-shrink-0 mt-0.5" />
+                  <p className="text-xs text-blue-700 leading-relaxed">
+                    You will receive a <span className="font-bold">notification</span> once your verification is approved or if additional information is needed.
+                  </p>
+                </div>
+
+              </div>
+            )}
 
             {/* CTA for unverified */}
             {isUnverified && (

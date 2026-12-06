@@ -25,6 +25,7 @@ import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { getIncidents, subscribeToIncidents } from '../lib/database'
 import IncidentIcon from '../components/IncidentIcon'
 import { supabase } from '../lib/supabase'
+import { useIncidents } from '../hooks/useIncidents'
 
 const typeColors = {
   crime: '#9333ea',
@@ -140,55 +141,21 @@ export default function IncidentMap() {
   const [searchParams] = useSearchParams()
   const focusIncidentId = searchParams.get('incident')
 
-  const [incidents, setIncidents] = useState([])
-  const [loading, setLoading] = useState(true)
+  // ── TanStack Query: cached incidents, realtime-patched by useIncidents ────
+  const { data: incidents = [], isLoading: loading } = useIncidents()
   const [typeFilter, setTypeFilter] = useState('All Types')
   const [statusFilter, setStatusFilter] = useState('All Status')
   const [focusedIncident, setFocusedIncident] = useState(null)
   const [sosModalOpen, setSOSModalOpen] = useState(false)
   const [isSatellite, setIsSatellite] = useState(false)
 
+  // Auto-focus the incident from URL param once incidents are loaded
   useEffect(() => {
-    const loadIncidents = async () => {
-      const { data, error } = await getIncidents()
-      if (error) {
-        console.error('Error fetching incidents:', error)
-      } else {
-        setIncidents(data || [])
-        
-        // If there's a focus incident ID, find it
-        if (focusIncidentId && data) {
-          const incident = data.find(i => i.id === focusIncidentId)
-          if (incident) {
-            setFocusedIncident(incident)
-          }
-        }
-      }
-      setLoading(false)
+    if (focusIncidentId && incidents.length > 0 && !focusedIncident) {
+      const found = incidents.find((i) => i.id === focusIncidentId)
+      if (found) setFocusedIncident(found)
     }
-    
-    loadIncidents()
-
-    const subscription = subscribeToIncidents((payload) => {
-      if (payload.eventType === 'INSERT') {
-        setIncidents((prev) => [payload.new, ...prev])
-      } else if (payload.eventType === 'UPDATE') {
-        setIncidents((prev) =>
-          prev.map((i) => (i.id === payload.new.id ? payload.new : i))
-        )
-        // Update focused incident if it was updated
-        if (focusedIncident && payload.new.id === focusedIncident.id) {
-          setFocusedIncident(payload.new)
-        }
-      } else if (payload.eventType === 'DELETE') {
-        setIncidents((prev) =>
-          prev.filter((i) => i.id !== payload.old.id)
-        )
-      }
-    })
-
-    return () => subscription.unsubscribe()
-  }, [focusIncidentId])
+  }, [focusIncidentId, incidents, focusedIncident])
 
   const filtered = incidents.filter((i) => {
     if (

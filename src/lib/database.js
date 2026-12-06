@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { supabase, uniqueChannelName } from './supabase'
 
 /**
  * Sanitize a search string before interpolating it into a PostgREST .or()
@@ -13,14 +13,32 @@ function sanitizeSearch(input) {
     .slice(0, 100)               // bound the length
 }
 
+// Residents can only read their own profile row, so other users' display
+// names come from the limited profile_directory view (id, full_name, ...).
+const attachAuthorNames = async (rows) => {
+  const list = Array.isArray(rows) ? rows : rows ? [rows] : []
+  const ids = [...new Set(list.map(r => r.user_id).filter(Boolean))]
+  if (!ids.length) return rows
+  const { data: people } = await supabase
+    .from('profile_directory')
+    .select('id, full_name')
+    .in('id', ids)
+  const byId = Object.fromEntries((people || []).map(p => [p.id, p]))
+  for (const r of list) r.profiles = byId[r.user_id] ? { full_name: byId[r.user_id].full_name } : null
+  return rows
+}
+
 // Incidents
+// Reads go through the incident_feed view: residents see every report, but
+// reporter_name / reporter_contact / official_notes are blank unless they are
+// staff or the reporter. The incidents table itself only returns your own rows
+// (staff: all rows). Writes still go to the incidents table.
+const INCIDENT_FEED = 'incident_feed'
+
 export const getIncidents = async (filters = {}) => {
   let query = supabase
-    .from('incidents')
-    .select(`
-      *,
-      profiles:profiles!incidents_user_id_fkey (full_name, phone)
-    `)
+    .from(INCIDENT_FEED)
+    .select('*')
     .order('created_at', { ascending: false })
 
   if (filters.status) {
@@ -39,20 +57,38 @@ export const getIncidents = async (filters = {}) => {
   }
 
   const { data, error } = await query
+  if (data) await attachAuthorNames(data)
+  return { data, error }
+}
+
+// Public landing page feed — logged-out visitors can't read the incidents
+// table, so this RPC returns only non-sensitive fields (no reporter info,
+// descriptions or notes) with coordinates rounded to ~100 m.
+export const getPublicIncidents = async () => {
+  const { data, error } = await supabase.rpc('get_public_incidents')
   return { data, error }
 }
 
 export const getIncidentById = async (id) => {
   const { data, error } = await supabase
-    .from('incidents')
-    .select(`
-      *,
-      profiles:profiles!incidents_user_id_fkey (full_name, phone),
-      responder:profiles!incidents_responder_id_fkey (full_name)
-    `)
+    .from(INCIDENT_FEED)
+    .select('*')
     .eq('id', id)
     .single()
-  
+
+  if (data) {
+    await attachAuthorNames(data)
+    data.responder = null
+    if (data.responder_id) {
+      const { data: responder } = await supabase
+        .from('profile_directory')
+        .select('full_name')
+        .eq('id', data.responder_id)
+        .maybeSingle()
+      data.responder = responder ? { full_name: responder.full_name } : null
+    }
+  }
+
   return { data, error }
 }
 
@@ -296,7 +332,7 @@ export const updateIncidentStatus = async (id, status, responderId = null) => {
 export const subscribeToIncidents = (callback) => {
   // Use a unique channel name to avoid "cannot add callbacks after subscribe()" errors
   // when the component mounts multiple times (dev StrictMode / HMR)
-  const channelName = `incidents-channel-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const channelName = uniqueChannelName('incidents-channel')
   return supabase
     .channel(channelName)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents' }, (payload) => {
@@ -307,7 +343,7 @@ export const subscribeToIncidents = (callback) => {
 
 export const subscribeToIncident = (id, callback) => {
   return supabase
-    .channel(`incident-${id}-${Date.now()}`)
+    .channel(uniqueChannelName(`incident-${id}`))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents', filter: `id=eq.${id}` }, (payload) => {
       callback(payload)
     })
@@ -337,7 +373,7 @@ export const getIncidentStats = async (timeRange = '7d') => {
   }
 
   const { data, error } = await supabase
-    .from('incidents')
+    .from(INCIDENT_FEED)
     .select('type, status, purok, created_at')
     .gte('created_at', startDate.toISOString())
   
@@ -370,7 +406,7 @@ export const getIncidentStats = async (timeRange = '7d') => {
 
 export const getHotspots = async () => {
   const { data, error } = await supabase
-    .from('incidents')
+    .from(INCIDENT_FEED)
     .select('purok, type, latitude, longitude, created_at')
     .not('latitude', 'is', null)
     .not('longitude', 'is', null)
@@ -405,7 +441,7 @@ export const checkDuplicateIncident = async (description, location, timeThreshol
   const safeLoc  = sanitizeSearch(location)
 
   const { data, error } = await supabase
-    .from('incidents')
+    .from(INCIDENT_FEED)
     .select('*')
     .gte('created_at', threshold)
     .or(`description.ilike.%${safeDesc}%,location.ilike.%${safeLoc}%`)
@@ -510,11 +546,10 @@ export const addComment = async (incidentId, comment, isOfficial = false) => {
       comment,
       is_official: isOfficial,
     }])
-    .select(`
-      *,
-      profiles:profiles!incident_comments_user_id_fkey (full_name)
-    `)
+    .select('*')
     .single()
+
+  if (data) await attachAuthorNames(data)
 
   // ✅ Send notification to incident reporter if an official commented
   if (data && isOfficial) {
@@ -544,13 +579,11 @@ export const addComment = async (incidentId, comment, isOfficial = false) => {
 export const getComments = async (incidentId) => {
   const { data, error } = await supabase
     .from('incident_comments')
-    .select(`
-      *,
-      profiles:profiles!incident_comments_user_id_fkey (full_name)
-    `)
+    .select('*')
     .eq('incident_id', incidentId)
     .order('created_at', { ascending: true })
 
+  if (data) await attachAuthorNames(data)
   return { data, error }
 }
 
@@ -581,7 +614,7 @@ export const markNotificationRead = async (notificationId) => {
 
 export const subscribeToNotifications = (userId, callback) => {
   return supabase
-    .channel(`notifications-${userId}-${Date.now()}`)
+    .channel(uniqueChannelName(`notifications-${userId}`))
     .on('postgres_changes', { 
       event: 'INSERT', 
       schema: 'public', 
@@ -594,7 +627,7 @@ export const subscribeToNotifications = (userId, callback) => {
 // Predictive Analytics
 export const getPredictiveInsights = async () => {
   const { data: incidents, error } = await supabase
-    .from('incidents')
+    .from(INCIDENT_FEED)
     .select('purok, type, created_at')
     .gte('created_at', new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString())
 

@@ -1,31 +1,30 @@
-import { createClient } from '@supabase/supabase-js'
+import { handleCors, getServiceClient, requireUser } from '../_lib/security.js'
+import { withEnvelope } from '../_lib/envelope.js'
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-  if (req.method === 'OPTIONS') return res.status(200).end()
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' })
+async function handler(req, res) {
+  if (handleCors(req, res)) return
 
   // ── Credentials ───────────────────────────────────────────────────────────
-  const supabaseUrl = process.env.VITE_SUPABASE_URL
-  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY
-
-  if (!supabaseUrl || !serviceKey) {
+  const supabase = getServiceClient()
+  if (!supabase) {
     console.error('[DELETE USER] Missing Supabase credentials.')
-    return res.status(500).json({ error: 'Server configuration error: Supabase credentials missing.' })
+    return res.status(500).json({ error: 'Server configuration error.' })
   }
+
+  // ── Caller must be an authenticated, non-suspended admin ──────────────────
+  const caller = await requireUser(req, res, supabase, { admin: true })
+  if (!caller) return
 
   // ── Validate payload ──────────────────────────────────────────────────────
   const { userId } = req.body || {}
-  if (!userId || typeof userId !== 'string') {
-    return res.status(400).json({ error: 'userId is required.' })
+  if (!userId || typeof userId !== 'string' || !UUID_RE.test(userId)) {
+    return res.status(400).json({ error: 'A valid userId is required.' })
   }
-
-  const supabase = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false },
-  })
+  if (userId === caller.user.id) {
+    return res.status(400).json({ error: 'You cannot delete your own account.' })
+  }
 
   try {
     // ── 1. Delete from Supabase Auth (auth.users) ─────────────────────────
@@ -46,7 +45,7 @@ export default async function handler(req, res) {
       console.warn('[DELETE USER] Profile delete warning:', profileError.message)
     }
 
-    console.log(`[DELETE USER] User ${userId} permanently deleted.`)
+    console.log(`[DELETE USER] User ${userId} permanently deleted by admin ${caller.user.id}.`)
     return res.status(200).json({ message: 'User permanently deleted.' })
 
   } catch (err) {
@@ -54,3 +53,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Failed to delete user. Please try again.' })
   }
 }
+
+export default withEnvelope(handler)

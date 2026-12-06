@@ -878,42 +878,21 @@ export default function Login() {
 
       // ── Email login ────────────────────────────────────────────────────────
       const email = form.email.trim().toLowerCase()
-      const { data: profileRow } = await supabase
-        .from('profiles')
-        .select('role, is_suspended, suspension_expires_at, suspension_reason, login_attempts, locked_until')
-        .eq('email', email)
-        .maybeSingle()
 
-      // Wrong portal check
-      if (profileRow?.role === 'admin') {
-        setSubmitting(false)
-        setWrongPortal(true)
-        return
-      }
+      // Lockout check — DB first (reveals only the lock time), session fallback
+      let dbLockedUntil = null
+      try {
+        const { data: lockData } = await supabase.rpc('get_login_lock', { p_email: email })
+        dbLockedUntil = lockData || null
+      } catch { /* fall back to session counter */ }
 
-      // Suspension check
-      if (profileRow?.is_suspended) {
-        const expiresAt = profileRow.suspension_expires_at
-        const stillActive = !expiresAt || new Date(expiresAt).getTime() > Date.now()
-        if (stillActive) {
-          setSubmitting(false)
-          const expiryMsg = expiresAt
-            ? `Your account will be automatically restored on ${new Date(expiresAt).toLocaleString('en-PH', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}.`
-            : 'Please contact your barangay administrator to restore access.'
-          const reasonMsg = profileRow.suspension_reason ? ` Reason: ${profileRow.suspension_reason}.` : ''
-          setSuspendedMsg(`Your account has been temporarily suspended.${reasonMsg} ${expiryMsg}`)
-          return
-        }
-      }
-
-      // Lockout check — DB first, session fallback
       const sessionState = sessionGetAttempts(email)
-      const dbLocked = profileRow?.locked_until && new Date(profileRow.locked_until).getTime() > Date.now()
+      const dbLocked = dbLockedUntil && new Date(dbLockedUntil).getTime() > Date.now()
       const sessionLocked = sessionState.lockedUntil && new Date(sessionState.lockedUntil).getTime() > Date.now()
 
       if (dbLocked || sessionLocked) {
         setSubmitting(false)
-        const lockTime = dbLocked ? profileRow.locked_until : sessionState.lockedUntil
+        const lockTime = dbLocked ? dbLockedUntil : sessionState.lockedUntil
         const timeLeft = formatUnlockTime(lockTime)
         setLockedMsg(
           `Too many failed login attempts. Please try again${timeLeft ? ` in ${timeLeft}` : ' later'}.`
@@ -966,6 +945,42 @@ export default function Login() {
       sessionResetAttempts(email)
       try { await supabase.rpc('reset_login_attempts', { p_email: email }) } catch { /* non-critical */ }
       setAttemptsLeft(null)
+
+      // Portal and suspension checks run on the user's OWN profile after
+      // sign-in (profiles are no longer readable before login).
+      const { data: { user: signedInUser } } = await supabase.auth.getUser()
+      const { data: profileRow } = signedInUser
+        ? await supabase
+            .from('profiles')
+            .select('role, is_suspended, suspension_expires_at, suspension_reason')
+            .eq('id', signedInUser.id)
+            .maybeSingle()
+        : { data: null }
+
+      // Wrong portal check
+      if (profileRow?.role === 'admin') {
+        await supabase.auth.signOut()
+        setSubmitting(false)
+        setWrongPortal(true)
+        return
+      }
+
+      // Suspension check
+      if (profileRow?.is_suspended) {
+        const expiresAt = profileRow.suspension_expires_at
+        const stillActive = !expiresAt || new Date(expiresAt).getTime() > Date.now()
+        if (stillActive) {
+          await supabase.auth.signOut()
+          setSubmitting(false)
+          const expiryMsg = expiresAt
+            ? `Your account will be automatically restored on ${new Date(expiresAt).toLocaleString('en-PH', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}.`
+            : 'Please contact your barangay administrator to restore access.'
+          const reasonMsg = profileRow.suspension_reason ? ` Reason: ${profileRow.suspension_reason}.` : ''
+          setSuspendedMsg(`Your account has been temporarily suspended.${reasonMsg} ${expiryMsg}`)
+          return
+        }
+      }
+
       setSubmitting(false)
 
     } catch {

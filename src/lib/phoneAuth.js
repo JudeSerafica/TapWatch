@@ -11,7 +11,7 @@
  *            normalizePH, maskPhone } from '../lib/phoneAuth'
  */
 
-import API_BASE_URL from '../config'
+import { secureFetch } from './secureApi'
 import { supabase }  from './supabase'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -61,15 +61,9 @@ export function maskPhone(e164) {
 
 // ── Generic fetch wrapper ──────────────────────────────────────────────────
 
+// Request and response are encrypted (OTP codes, passwords, session tokens).
 async function apiFetch(path, body) {
-  const res  = await fetch(`${API_BASE_URL}${path}`, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify(body),
-  })
-  const text = await res.text()
-  const json = text ? JSON.parse(text) : {}
-  return { ok: res.ok, status: res.status, data: json }
+  return secureFetch(path, body)
 }
 
 // ── Login flow ─────────────────────────────────────────────────────────────
@@ -168,6 +162,21 @@ export async function sendPhoneSignupOTP(phone, password, name) {
     return { phone: data.phone, waitSeconds: null, error: null }
   } catch {
     return { phone: null, waitSeconds: null, error: 'Unable to connect to server. Please try again.' }
+  }
+}
+
+/**
+ * Resend the sign-up OTP without re-submitting (and overwriting) the password.
+ * @param {string} phone  Normalised phone (+63...) returned from sendPhoneSignupOTP.
+ * @returns {{ waitSeconds: number|null, error: string|null }}
+ */
+export async function resendPhoneSignupOTP(phone) {
+  try {
+    const { ok, data } = await apiFetch('/api/phone/resend-signup', { phone })
+    if (!ok) return { waitSeconds: data.waitSeconds || null, error: data.error || 'Failed to resend OTP. Please try again.' }
+    return { waitSeconds: null, error: null }
+  } catch {
+    return { waitSeconds: null, error: 'Unable to connect to server. Please try again.' }
   }
 }
 

@@ -43,6 +43,7 @@ import AdminMobileBottomNav from '../components/AdminMobileBottomNav'
 import StatusBadge from '../components/StatusBadge'
 import IncidentIcon from '../components/IncidentIcon'
 import TopBar from '../components/TopBar'
+import { SkeletonPage } from '../components/ui/skeleton'
 import Toast, { useToast } from '../components/Toast'
 import { FaDownload, FaPersonRunning } from 'react-icons/fa6'
 import { FaRegCheckCircle } from 'react-icons/fa'
@@ -60,6 +61,9 @@ import {
   deleteIncident as deleteIncidentDB,
 } from '../lib/database'
 import { playSOSAlarm, playReportAlarm } from '../lib/alarmService'
+import { useIncidents, useUpdateIncident, useUpdateIncidentStatus, useDeleteIncident, useNewIncidentAlarm } from '../hooks/useIncidents'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../lib/queryKeys'
 import { analyzeIncident, checkImageAuthenticity } from '../lib/aiService'
 import ImageAuthenticityModal from '../components/ImageAuthenticityModal'
 
@@ -642,9 +646,6 @@ export default function AllReports() {
     sosOnly: false,
   })
 
-  const [incidents, setIncidents] = useState([])
-  const [loading, setLoading] = useState(true)
-
   const [selectedIncident, setSelectedIncident] = useState(null)
   const [allReportsMapSatellite, setAllReportsMapSatellite] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -664,52 +665,26 @@ export default function AllReports() {
 
   const [exportOpen, setExportOpen] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  // LOAD INCIDENTS
-  useEffect(() => {
-    const loadIncidents = async () => {
 
-      const { data, error } = await getIncidents()
+  // ── TanStack Query: cached incident list, realtime-patched ───────────────
+  const { data: incidents = [], isLoading: loading } = useIncidents()
+  const queryClient = useQueryClient()
 
-      if (error) {
-        console.error('Error fetching incidents:', error)
-      } else {
-        setIncidents(data || [])
-      }
+  // Patch the cached incident list (replaces the old useState setter)
+  const setIncidents = (updater) => {
+    queryClient.setQueryData(queryKeys.incidents(), (old = []) =>
+      typeof updater === 'function' ? updater(old) : updater
+    )
+  }
 
-      setLoading(false)
+  // ── Alarm side-effects: only fire for genuinely NEW realtime incidents ──────
+  useNewIncidentAlarm(incidents, (inc) => {
+    if (inc.is_sos && inc.status === 'pending') {
+      playSOSAlarm()
+    } else {
+      playReportAlarm()
     }
-
-    loadIncidents()
-
-    const subscription = subscribeToIncidents((payload) => {
-      if (payload.eventType === 'INSERT') {
-        setIncidents((prev) => [payload.new, ...prev])
-        
-        // 🔔 Play alarm sound when new incident arrives
-        if (payload.new.is_sos && payload.new.status === 'pending') {
-          // 🚨 SOS Emergency - play urgent alarm
-          console.log('🚨 [Admin] New SOS emergency alert received!')
-          playSOSAlarm()
-        } else {
-          // 📢 Regular incident - play standard notification
-          console.log('🔔 [Admin] New incident report received')
-          playReportAlarm()
-        }
-      } else if (payload.eventType === 'UPDATE') {
-        setIncidents((prev) =>
-          prev.map((i) =>
-            i.id === payload.new.id ? payload.new : i
-          )
-        )
-      } else if (payload.eventType === 'DELETE') {
-        setIncidents((prev) =>
-          prev.filter((i) => i.id !== payload.old.id)
-        )
-      }
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
+  })
 
   // OPEN MODAL
   const openModal = (incident) => {
@@ -1135,21 +1110,12 @@ export default function AllReports() {
   // LOADING
   if (loading) {
     return (
-      <div className="pb-16 md:pb-0">
-        <TopBar 
-          title="All Reports" 
-          showNotifications={true}
-          showUserMenu={true}
-        >
+      <div className="pb-16 md:pb-0" aria-busy="true" aria-label="Loading incidents">
+        <TopBar title="All Reports" showNotifications={true} showUserMenu={true}>
           <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium border border-blue-200">Official</span>
         </TopBar>
-
-        <div className="p-4 md:p-6 flex items-center justify-center min-h-[calc(100vh-80px)]">
-          <div className="text-gray-500">
-            Loading incidents...
-          </div>
-        </div>
-
+        <AdminNavTabs />
+        <SkeletonPage showStats={true} listItems={7} />
         <AdminMobileBottomNav />
       </div>
     )

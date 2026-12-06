@@ -1,6 +1,8 @@
 import { createContext, useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { secureFetch } from '../lib/secureApi'
 import { Capacitor } from '@capacitor/core'
+import { clearUserCache } from '../lib/queryClient'
 
 const AuthContext = createContext()
 
@@ -57,12 +59,17 @@ export function AuthProvider({ children }) {
     initialized = true
   })
 
-  const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+  // NOTE: this callback must NOT await other Supabase calls. Supabase runs it
+  // while holding its auth lock (e.g. inside setSession on login), and
+  // fetchProfile's query needs that same lock → deadlock: login hangs and the
+  // dashboard only appears after a page refresh. Defer the fetch instead.
+  const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
     if (!initialized) return
     if (session?.user) {
       setUser(session.user)
-      await fetchProfile(session.user.id, session.user)
+      setTimeout(() => fetchProfile(session.user.id, session.user), 0)
     } else {
+      clearUserCache()
       setUser(null)
       setProfile(null)
       setLoading(false)
@@ -106,18 +113,31 @@ export function AuthProvider({ children }) {
           phone: credentials.phone,
         })
       } else if (credentials.email) {
-        result = await supabase.auth.signInWithPassword({
+        // Signed in by our server with an encrypted request, so the password
+        // never shows up in the browser's network log.
+        const { ok, data } = await secureFetch('/api/auth/login', {
           email: credentials.email.toLowerCase().trim(),
           password: credentials.password.trim(),
         })
+        if (!ok || !data?.session) {
+          throw new Error(data?.error || 'Invalid login credentials')
+        }
+        // Mark this tab as signed in BEFORE the session lands, so the
+        // Login/AdminLogin redirect effect (user + profile → dashboard) never
+        // sees the profile without this flag.
+        sessionStorage.setItem('activeWebSession', '1')
+        result = await supabase.auth.setSession(data.session)
       }
 
-      if (result.error) throw result.error
+      if (result.error) {
+        sessionStorage.removeItem('activeWebSession')
+        throw result.error
+      }
 
       // Mark this tab as having an active session so ProtectedLanding
       // will redirect to dashboard within the same tab (cleared on tab close)
       sessionStorage.setItem('activeWebSession', '1')
-    
+
       return { user: result.data?.user, error: null }
     } catch (error) {
       console.error('SignIn error:', error)
@@ -250,6 +270,10 @@ export function AuthProvider({ children }) {
 
   const signOut = async () => {
     try {
+      // Clear all user-specific TanStack Query cache so the next user
+      // never sees the previous resident's private data.
+      clearUserCache(user?.id)
+
       // Always clear sessionStorage — this clears activeWebSession and splashShown.
       sessionStorage.clear()
 

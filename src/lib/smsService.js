@@ -1,52 +1,33 @@
 /**
  * SMS Service for TapWatch
  * Integrates with Semaphore SMS API (Philippine SMS Provider)
- * Alternative: Twilio can also be used
+ *
+ * The Semaphore API key lives ONLY on the server (SEMAPHORE_API_KEY). The
+ * browser calls our own /api/sms/send, which checks that the caller is
+ * barangay staff (admin/responder) before sending. Never put the key in a
+ * VITE_* variable — those are bundled into the web app and APK.
  */
 
-const SEMAPHORE_API_KEY = import.meta.env.VITE_SEMAPHORE_API_KEY || ''
-const SEMAPHORE_API_URL = 'https://api.semaphore.co/api/v4/messages'
-const SENDER_NAME = 'TapWatch' // Max 11 characters
+import { secureFetch } from './secureApi'
+import { supabase } from './supabase'
+
+async function callSmsApi(body) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) return { success: false, error: 'Not signed in' }
+
+  const { ok, data } = await secureFetch('/api/sms/send', body, { token: session.access_token })
+  if (!ok) return { success: false, error: data?.error || 'SMS sending failed' }
+  return { success: true, ...data }
+}
 
 /**
- * Send SMS via Semaphore API
+ * Send SMS to one number (via /api/sms/send)
  */
 export const sendSMS = async (phoneNumber, message) => {
   try {
-    // Format phone number (remove +63 if present, ensure starts with 09)
-    const formattedPhone = formatPhoneNumber(phoneNumber)
-    
-    if (!SEMAPHORE_API_KEY) {
-      console.warn('⚠️ SMS API Key not configured. SMS not sent.')
-      // In development, just log the message
-      console.log('📱 [SMS SIMULATION]')
-      console.log('To:', formattedPhone)
-      console.log('Message:', message)
-      return { success: true, simulated: true }
-    }
-
-    const response = await fetch(SEMAPHORE_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        apikey: SEMAPHORE_API_KEY,
-        number: formattedPhone,
-        message: message,
-        sendername: SENDER_NAME,
-      }),
-    })
-
-    const data = await response.json()
-
-    if (response.ok) {
-      console.log('✅ SMS sent successfully:', data)
-      return { success: true, data }
-    } else {
-      console.error('❌ SMS sending failed:', data)
-      return { success: false, error: data.message || 'SMS sending failed' }
-    }
+    const result = await callSmsApi({ numbers: [phoneNumber], message })
+    if (!result.success) console.error('❌ SMS sending failed:', result.error)
+    return result
   } catch (error) {
     console.error('❌ SMS service error:', error)
     return { success: false, error: error.message }
@@ -54,25 +35,19 @@ export const sendSMS = async (phoneNumber, message) => {
 }
 
 /**
- * Send bulk SMS to multiple recipients
+ * Send the same SMS to multiple recipients in one request
  */
 export const sendBulkSMS = async (phoneNumbers, message) => {
   try {
-    const results = await Promise.allSettled(
-      phoneNumbers.map(phone => sendSMS(phone, message))
-    )
+    const numbers = (phoneNumbers || []).filter(Boolean)
+    if (numbers.length === 0) return { success: true, successful: 0, failed: 0 }
 
-    const successful = results.filter(r => r.status === 'fulfilled' && r.value.success).length
-    const failed = results.length - successful
+    const result = await callSmsApi({ numbers, message })
+    const successful = result.success ? result.sent ?? numbers.length : 0
+    const failed = numbers.length - successful
 
     console.log(`📊 Bulk SMS: ${successful} sent, ${failed} failed`)
-
-    return {
-      success: true,
-      successful,
-      failed,
-      results
-    }
+    return { ...result, successful, failed }
   } catch (error) {
     console.error('❌ Bulk SMS error:', error)
     return { success: false, error: error.message }
@@ -188,7 +163,6 @@ export const sendCommunityAlertSMS = async (residentPhones, incidentType, locati
  */
 export const getAdminPhoneNumbers = async () => {
   try {
-    const { supabase } = await import('./supabase')
     const { data, error } = await supabase
       .from('profiles')
       .select('phone')
@@ -208,7 +182,6 @@ export const getAdminPhoneNumbers = async () => {
  */
 export const getResponderPhones = async (incidentType) => {
   try {
-    const { supabase } = await import('./supabase')
     
     // Get responders that handle this incident type
     const { data, error } = await supabase
@@ -227,29 +200,11 @@ export const getResponderPhones = async (incidentType) => {
 }
 
 /**
- * Check SMS balance (for Semaphore)
+ * Check SMS balance (admin only, via /api/sms/send)
  */
 export const checkSMSBalance = async () => {
   try {
-    if (!SEMAPHORE_API_KEY) {
-      return { success: false, error: 'API key not configured' }
-    }
-
-    const response = await fetch(
-      `https://api.semaphore.co/api/v4/account?apikey=${SEMAPHORE_API_KEY}`
-    )
-
-    const data = await response.json()
-
-    if (response.ok) {
-      return {
-        success: true,
-        balance: data.credit_balance,
-        account: data.account_name
-      }
-    } else {
-      return { success: false, error: data.message }
-    }
+    return await callSmsApi({ action: 'balance' })
   } catch (error) {
     return { success: false, error: error.message }
   }

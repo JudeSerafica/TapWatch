@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { secureFetch } from '../lib/secureApi'
 import { FaEye, FaEyeSlash, FaLock, FaCheckCircle, FaTimesCircle } from 'react-icons/fa'
 
 // Password strength checker
@@ -90,16 +91,24 @@ export default function ResetPassword() {
     setSubmitting(true)
 
     try {
-      const { error: updateError } = await supabase.auth.updateUser({ password })
-
-      if (updateError) {
+      // Sent encrypted to our server, which sets the password for this session's user.
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) {
         setSubmitting(false)
-        if (updateError.message?.includes('same password')) {
-          setError('New password must be different from your current password.')
-        } else if (updateError.message?.includes('expired') || updateError.message?.includes('invalid')) {
+        setError('This reset link has expired or already been used. Please request a new one.')
+        return
+      }
+
+      const { ok, status, data } = await secureFetch(
+        '/api/auth/update-password', { password }, { token: session.access_token },
+      )
+
+      if (!ok) {
+        setSubmitting(false)
+        if (status === 401) {
           setError('This reset link has expired or already been used. Please request a new one.')
         } else {
-          setError('Failed to update password. Please try again.')
+          setError(data?.error || 'Failed to update password. Please try again.')
         }
         return
       }

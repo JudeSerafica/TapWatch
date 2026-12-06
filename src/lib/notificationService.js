@@ -89,23 +89,16 @@ export const createBulkNotifications = async ({ userIds, title, message, type = 
  */
 export const notifyAllAdmins = async ({ title, message, type = 'alert', incidentId = null }) => {
   try {
-    // Get all admin user IDs
-    const { data: admins, error: adminError } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('role', 'admin')
-
-    if (adminError) throw adminError
-
-    const adminIds = admins.map(admin => admin.id)
-    
-    return await createBulkNotifications({
-      userIds: adminIds,
-      title,
-      message,
-      type,
-      incidentId
+    // Residents can't list admin profiles (RLS), so the server-side RPC fans out
+    const { data, error } = await supabase.rpc('notify_admins', {
+      p_title: title,
+      p_message: message,
+      p_type: type,
+      p_incident_id: incidentId
     })
+
+    if (error) throw error
+    return { data, error: null }
   } catch (error) {
     console.error('Error notifying admins:', error)
     return { data: null, error }

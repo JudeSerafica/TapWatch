@@ -13,6 +13,7 @@
  *  - Phone normalised to E.164 before storage lookup.
  */
 
+import { withEnvelope } from '../_lib/envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 const sendCooldown = new Map() // e164 → timestamp
@@ -26,7 +27,7 @@ function normalizePH(raw) {
   return null
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -134,3 +135,5 @@ export default async function handler(req, res) {
     phone: e164,
   })
 }
+
+export default withEnvelope(handler)

@@ -11,7 +11,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { MapContainer, TileLayer, GeoJSON, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
-import { getIncidents, subscribeToIncidents } from '../lib/database'
+import { getPublicIncidents } from '../lib/database'
 
 const APK_URL = import.meta.env.VITE_APK_DOWNLOAD_URL || '/downloads/tap-watch.apk'
 
@@ -90,25 +90,24 @@ function useLiveStats() {
     let isMounted = true
 
     // Initial fetch
-    getIncidents().then(({ data }) => {
+    getPublicIncidents().then(({ data }) => {
       if (isMounted) {
         if (data) compute(data)
         else setStats(s => ({ ...s, loading: false }))
       }
     })
 
-    // Real-time: re-fetch once on any incident change
-    // Use a single stable channel — don't recreate on every render
-    const channel = subscribeToIncidents(() => {
-      if (!isMounted) return
-      getIncidents().then(({ data }) => {
+    // Logged-out visitors don't receive realtime events for incidents (RLS),
+    // so poll the public feed instead.
+    const interval = setInterval(() => {
+      getPublicIncidents().then(({ data }) => {
         if (isMounted && data) compute(data)
       })
-    })
+    }, 30_000)
 
     return () => {
       isMounted = false
-      try { channel?.unsubscribe() } catch (_) {}
+      clearInterval(interval)
     }
   }, []) // empty deps — run once on mount only
 
@@ -442,7 +441,7 @@ function LandingMapPreview() {
   const [incidents, setIncidents] = useState([])
 
   useEffect(() => {
-    getIncidents().then(({ data }) => {
+    getPublicIncidents().then(({ data }) => {
       if (data) setIncidents(data)
     })
   }, [])

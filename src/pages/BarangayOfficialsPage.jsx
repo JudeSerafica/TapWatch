@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { User, Phone } from 'lucide-react'
+import { SkeletonAvatar, Skeleton } from '../components/ui/skeleton'
+import { useOfficials } from '../hooks/useAdminData'
 
 /* ─────────────────────────────────────────────────────────────────────
    Resident-facing Emergency Hotline / Barangay Officials page
@@ -71,27 +73,10 @@ const NATIONAL = [
 
 export default function BarangayOfficialsPage() {
   const navigate  = useNavigate()
-  const [tab, setTab]                 = useState('national')   // 'national' | 'officials'
-  const [officials, setOfficials]     = useState([])
-  const [loading, setLoading]         = useState(false)
-  const [fetched, setFetched]         = useState(false)
+  const [tab, setTab] = useState('national')   // 'national' | 'officials'
 
-  /* fetch officials once when user switches to Officials tab */
-  useEffect(() => {
-    if (tab === 'officials' && !fetched) {
-      setLoading(true)
-      supabase
-        .from('emergency_contacts')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: true })
-        .then(({ data, error }) => {
-          if (!error) setOfficials(data || [])
-          setLoading(false)
-          setFetched(true)
-        })
-    }
-  }, [tab, fetched])
+  // ── TanStack Query: cached officials list (organization staleTime = 30 min) ──
+  const { data: officials = [], isLoading: loading } = useOfficials()
 
   return (
     <div className="flex flex-col min-h-screen bg-white">
@@ -172,16 +157,16 @@ export default function BarangayOfficialsPage() {
         {tab === 'officials' && (
           <>
             {loading ? (
-              /* skeleton */
-              <ul className="divide-y divide-gray-100">
+              /* skeleton — uses shared components */
+              <ul className="divide-y divide-gray-100" aria-busy="true" aria-label="Loading officials">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <li key={i} className="flex items-center gap-4 px-5 py-4 animate-pulse">
-                    <div className="w-11 h-11 rounded-full bg-gray-200 flex-shrink-0" />
+                  <li key={i} className="flex items-center gap-4 px-5 py-4">
+                    <SkeletonAvatar size="w-11 h-11" />
                     <div className="flex-1 space-y-2">
-                      <div className="h-3.5 bg-gray-200 rounded w-2/3" />
-                      <div className="h-3 bg-gray-100 rounded w-1/2" />
+                      <Skeleton className="h-3.5 w-2/3 rounded" />
+                      <Skeleton className="h-3 w-1/2 rounded" />
                     </div>
-                    <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0" />
+                    <Skeleton className="w-9 h-9 rounded-full flex-shrink-0" />
                   </li>
                 ))}
               </ul>

@@ -1,33 +1,31 @@
-import { createClient } from '@supabase/supabase-js'
+import { withEnvelope } from './_lib/envelope.js'
 import nodemailer from 'nodemailer'
+import bcrypt from 'bcryptjs'
+import { randomInt } from 'crypto'
+import { handleCors, getServiceClient } from './_lib/security.js'
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-
-  if (req.method === 'OPTIONS') return res.status(200).end()
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+async function handler(req, res) {
+  if (handleCors(req, res)) return
 
   // ── Environment check ─────────────────────────────────────────────────────
-  const supabaseUrl = process.env.VITE_SUPABASE_URL
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY
-  const gmailUser   = process.env.GMAIL_USER
-  const gmailPass   = process.env.GMAIL_APP_PASSWORD
+  const supabase  = getServiceClient()
+  const gmailUser = process.env.GMAIL_USER
+  const gmailPass = process.env.GMAIL_APP_PASSWORD
 
-  if (!supabaseUrl || !supabaseKey)
-    return res.status(500).json({ error: 'Server configuration error: Supabase credentials missing.' })
-  if (!gmailUser || !gmailPass)
-    return res.status(500).json({ error: 'Server configuration error: Gmail credentials missing.' })
+  if (!supabase || !gmailUser || !gmailPass) {
+    console.error('[SIGNUP] Missing Supabase or Gmail credentials.')
+    return res.status(500).json({ error: 'Server configuration error.' })
+  }
 
-  const { email, password } = req.body
-  if (!email || !password)
+  const { email, password } = req.body || {}
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password)
     return res.status(400).json({ error: 'Email and password are required.' })
   if (password.length < 6)
     return res.status(400).json({ error: 'Password must be at least 6 characters.' })
 
   const emailLower = email.toLowerCase().trim()
-  const supabase   = createClient(supabaseUrl, supabaseKey)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower) || emailLower.length > 254)
+    return res.status(400).json({ error: 'Please enter a valid email address.' })
 
   // ── Rate limit: 30 seconds between requests ───────────────────────────────
   const { data: existing } = await supabase
@@ -36,7 +34,7 @@ export default async function handler(req, res) {
     .eq('email', emailLower)
     .order('created_at', { ascending: false })
     .limit(1)
-    .single()
+    .maybeSingle()
 
   if (existing) {
     const diff = Date.now() - new Date(existing.created_at).getTime()
@@ -46,24 +44,25 @@ export default async function handler(req, res) {
     }
   }
 
-  // ── Generate OTP and store in Supabase ────────────────────────────────────
-  const code      = Math.floor(100000 + Math.random() * 900000).toString()
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString()
+  // ── Generate OTP (CSPRNG) and store it with a password HASH, never plaintext
+  const code         = (100000 + randomInt(900000)).toString()
+  const expiresAt    = new Date(Date.now() + 5 * 60 * 1000).toISOString()
+  const passwordHash = await bcrypt.hash(password, 10)
 
   await supabase.from('otp_codes').delete().eq('email', emailLower)
   const { error: insertError } = await supabase.from('otp_codes').insert({
     email: emailLower,
     code,
-    password,
+    password: passwordHash,
     expires_at: expiresAt,
   })
 
   if (insertError) {
-    console.error('[OTP INSERT ERROR]', insertError)
-    return res.status(500).json({ error: `Failed to store verification code: ${insertError.message}` })
+    console.error('[OTP INSERT ERROR]', insertError.message)
+    return res.status(500).json({ error: 'Unable to send verification code. Please try again.' })
   }
 
-  console.log(`[OTP] ${emailLower} → ${code}`)
+  console.log(`[OTP] code issued for ${emailLower}`)
 
   // ── Send email via Gmail (SMTP via Nodemailer) ────────────────────────────
   try {
@@ -77,7 +76,7 @@ export default async function handler(req, res) {
 
     await transporter.sendMail({
       from: `"Tap-Watch" <${gmailUser}>`,
-      to: email,
+      to: emailLower,
       subject: 'Your Tap-Watch Verification Code',
       html: `
         <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:32px;border:1px solid #e5e7eb;border-radius:12px;">
@@ -98,6 +97,8 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error('[GMAIL ERROR]', err.message)
     await supabase.from('otp_codes').delete().eq('email', emailLower)
-    return res.status(500).json({ error: `Failed to send email: ${err.message}` })
+    return res.status(500).json({ error: 'Unable to send verification code. Please try again.' })
   }
 }
+
+export default withEnvelope(handler)

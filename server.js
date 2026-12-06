@@ -6,14 +6,21 @@ import bcrypt from 'bcryptjs'
 import cors from 'cors'
 import { createClient } from '@supabase/supabase-js'
 import { randomInt } from 'crypto'
- 
+import { envelopeMiddleware } from './api/_lib/envelope.js'
+import authLoginHandler from './api/auth/login.js'
+import authUpdatePasswordHandler from './api/auth/update-password.js'
+import smsSendHandler from './api/sms/send.js'
+
 const app = express()
 app.use(cors({
   origin: process.env.ALLOWED_ORIGIN || 'http://localhost:5173',
   methods: ['POST'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 }))
-app.use(express.json())
+app.use(express.json({ limit: '5mb' }))
+// Decrypts { envelope } request bodies and encrypts JSON replies (see api/_lib/envelope.js)
+app.use(envelopeMiddleware)
  
 // ── In-memory OTP store ────────────────────────────────────────────────────
 const otpStore = new Map()
@@ -42,9 +49,30 @@ const transporter = nodemailer.createTransport({
 // ── Supabase client (service role to bypass RLS) ──────────────────────────
 const supabase = createClient(
   process.env.VITE_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY
 )
  
+// ── Auth middleware: verify Supabase access token (Bearer) ───────────────
+function requireUser({ admin = false } = {}) {
+  return async (req, res, next) => {
+    const header = req.headers.authorization || ''
+    const token  = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+    if (!token) return res.status(401).json({ error: 'Authentication required.' })
+
+    const { data, error } = await supabase.auth.getUser(token)
+    if (error || !data?.user) return res.status(401).json({ error: 'Invalid or expired session.' })
+    req.user = data.user
+
+    if (admin) {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles').select('role, is_suspended').eq('id', data.user.id).maybeSingle()
+      if (profileError || profile?.role !== 'admin' || profile?.is_suspended)
+        return res.status(403).json({ error: 'Admin access required.' })
+    }
+    next()
+  }
+}
+
 // ── POST /api/signup — send OTP ────────────────────────────────────────────
 app.post('/api/signup', async (req, res) => {
   const { email, password } = req.body
@@ -141,6 +169,12 @@ app.post('/api/verify', async (req, res) => {
  
   if (record.code !== code.trim())
     return res.status(400).json({ error: 'Incorrect verification code. Please try again.' })
+
+  // Password must match the one submitted at signup
+  if (!(await bcrypt.compare(password, record.passwordHash))) {
+    otpStore.delete(emailLower)
+    return res.status(400).json({ error: 'Verification failed. Please sign up again.' })
+  }
  
   // OTP verified — now create the user in Supabase
   try {
@@ -168,8 +202,8 @@ app.post('/api/verify', async (req, res) => {
 
     console.log(`[VERIFY] User created in Supabase: ${emailLower}`)
     return res.status(200).json({ 
-      message: 'Email verified successfully. Account created.', 
-      user: data.user 
+      message: 'Email verified successfully. Account created.',
+      user: { id: data.user.id, email: data.user.email },
     })
   } catch (err) {
     console.error('[VERIFY CATCH ERROR]', err.message)
@@ -177,20 +211,32 @@ app.post('/api/verify', async (req, res) => {
   }
 })
 
+// ── AI provider config ─────────────────────────────────────────────────────
+// OpenRouter keys (sk-or-*) hit openrouter.ai; raw OpenAI keys (sk-proj-*/sk-*)
+// hit api.openai.com. OpenRouter is OpenAI-compatible but needs the "openai/"
+// model prefix. Auto-detect so either key type works without code changes.
+const AI_BASE_URL = process.env.OPENAI_API_KEY?.startsWith('sk-or-')
+  ? 'https://openrouter.ai/api/v1/chat/completions'
+  : 'https://api.openai.com/v1/chat/completions'
+const AI_MODEL_PREFIX = process.env.OPENAI_API_KEY?.startsWith('sk-or-') ? 'openai/' : ''
+const GPT_MINI   = `${AI_MODEL_PREFIX}gpt-4o-mini`   // text classification
+const GPT_VISION = `${AI_MODEL_PREFIX}gpt-4o`       // image analysis (vision)
+
 // ── POST /api/ai/classify — OpenAI text classification proxy ───────────────
-app.post('/api/ai/classify', async (req, res) => {
+app.post('/api/ai/classify', requireUser(), async (req, res) => {
   const { description } = req.body
-  if (!description) return res.status(400).json({ error: 'description required' })
+  if (typeof description !== 'string' || !description.trim()) return res.status(400).json({ error: 'description required' })
+  if (description.length > 2000) return res.status(413).json({ error: 'Description is too long.' })
 
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured on server' })
 
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(AI_BASE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model: GPT_MINI,
         messages: [
           {
             role: 'system',
@@ -222,19 +268,21 @@ app.post('/api/ai/classify', async (req, res) => {
 })
 
 // ── POST /api/ai/analyze-image — OpenAI GPT-4o vision proxy ──────────────
-app.post('/api/ai/analyze-image', async (req, res) => {
+app.post('/api/ai/analyze-image', requireUser(), async (req, res) => {
   const { imageDataUrl } = req.body
-  if (!imageDataUrl) return res.status(400).json({ error: 'imageDataUrl required' })
+  if (typeof imageDataUrl !== 'string' || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageDataUrl))
+    return res.status(400).json({ error: 'imageDataUrl must be a base64 image data URL' })
+  if (imageDataUrl.length > 4_000_000) return res.status(413).json({ error: 'Image is too large.' })
 
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured on server' })
 
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(AI_BASE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: GPT_VISION,
         messages: [{
           role: 'user',
           content: [
@@ -299,13 +347,13 @@ app.post('/api/phone/send-otp', async (req, res) => {
     return res.status(429).json({ error: `Please wait ${wait} second${wait !== 1 ? 's' : ''} before requesting another code.`, waitSeconds: wait })
   }
 
-  const { error } = await supabase.auth.signInWithOtp({ phone: e164 })
+  const { error } = await supabase.auth.signInWithOtp({ phone: e164, options: { shouldCreateUser: false } })
 
   if (error) {
     console.error('[phone/send-otp]', error.message)
     const msg = error.message || ''
     if (msg.includes('rate limit') || msg.includes('too many')) return res.status(429).json({ error: 'Too many OTP requests. Please wait a moment.' })
-    if (msg.includes('not found') || msg.includes('not exist')) return res.status(400).json({ error: 'No account found for this number. Please sign up first.' })
+    if (msg.includes('not found') || msg.includes('not exist') || msg.includes('Signups not allowed')) return res.status(400).json({ error: 'No account found for this number. Please sign up first.' })
     return res.status(400).json({ error: 'Failed to send OTP. Please check your number and try again.' })
   }
 
@@ -429,10 +477,12 @@ app.post('/api/phone/verify-signup', async (req, res) => {
   const authUser  = data.user
   const fullName  = (name || '').trim() || authUser.user_metadata?.full_name || 'Resident'
 
-  await supabase.from('profiles').upsert(
-    { id: authUser.id, full_name: fullName, phone: e164, role: 'resident', updated_at: new Date().toISOString() },
-    { onConflict: 'id', ignoreDuplicates: false }
-  )
+  // Never touch role on an existing profile (a login OTP also verifies here)
+  const { data: existing } = await supabase.from('profiles').select('id').eq('id', authUser.id).maybeSingle()
+  const { error: profileError } = existing
+    ? await supabase.from('profiles').update({ phone: e164, updated_at: new Date().toISOString() }).eq('id', authUser.id)
+    : await supabase.from('profiles').insert({ id: authUser.id, full_name: fullName, phone: e164, role: 'resident' })
+  if (profileError) console.error('[phone/verify-signup] Profile error:', profileError.message)
 
   phoneAttempts.delete(`signup:${e164}`)
   console.log(`[phone/verify-signup] Signup verified: ${e164.slice(0, 5)}***`)
@@ -443,10 +493,35 @@ app.post('/api/phone/verify-signup', async (req, res) => {
   })
 })
 
+// ── POST /api/phone/resend-signup  (signup: resend OTP, keeps password) ──
+app.post('/api/phone/resend-signup', async (req, res) => {
+  const e164 = normalizePH(req.body?.phone || '')
+  if (!e164) return res.status(400).json({ error: 'Invalid phone number format.' })
+
+  const now     = Date.now()
+  const elapsed = now - (phoneSendCooldown.get(`signup:${e164}`) || 0)
+  if (elapsed < 60_000) {
+    const wait = Math.ceil((60_000 - elapsed) / 1000)
+    return res.status(429).json({ error: `Please wait ${wait} second${wait !== 1 ? 's' : ''} before requesting another code.`, waitSeconds: wait })
+  }
+
+  const { error } = await supabase.auth.resend({ type: 'sms', phone: e164 })
+  if (error) {
+    console.error('[phone/resend-signup]', error.message)
+    const msg = error.message || ''
+    if (msg.includes('rate limit') || msg.includes('too many')) return res.status(429).json({ error: 'Too many requests. Please wait a moment.' })
+    return res.status(400).json({ error: 'Failed to resend OTP. Please try again.' })
+  }
+
+  phoneSendCooldown.set(`signup:${e164}`, now)
+  return res.status(200).json({ message: 'OTP resent.', phone: e164 })
+})
+
 // ── POST /api/admin/delete-user — permanently delete a user from auth + profile ──
-app.post('/api/admin/delete-user', async (req, res) => {
+app.post('/api/admin/delete-user', requireUser({ admin: true }), async (req, res) => {
   const { userId } = req.body
-  if (!userId) return res.status(400).json({ error: 'userId is required.' })
+  if (!userId || typeof userId !== 'string') return res.status(400).json({ error: 'userId is required.' })
+  if (userId === req.user.id) return res.status(400).json({ error: 'You cannot delete your own account.' })
 
   try {
     // Delete from Supabase Auth (removes auth.users entry completely)
@@ -468,9 +543,17 @@ app.post('/api/admin/delete-user', async (req, res) => {
   }
 })
 
+// ── Auth endpoints shared with Vercel (api/auth/*) ─────────────────────────
+// The body was already decrypted by envelopeMiddleware; the handlers' own
+// envelope wrapper sees no envelope and passes straight through.
+app.post('/api/auth/login', authLoginHandler)
+app.post('/api/auth/update-password', authUpdatePasswordHandler)
+app.post('/api/sms/send', smsSendHandler)
+
 // ── Start server ───────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000
 app.listen(PORT, () => {
   console.log(`✅ Server running on http://localhost:${PORT}`)
-  console.log(`🤖 OpenAI API Key: ${process.env.OPENAI_API_KEY ? '✅ Loaded (' + process.env.OPENAI_API_KEY.substring(0, 8) + '...)' : '❌ NOT FOUND'}`)
+  const aiProvider = process.env.OPENAI_API_KEY?.startsWith('sk-or-') ? 'OpenRouter' : 'OpenAI'
+  console.log(`🤖 AI provider: ${process.env.OPENAI_API_KEY ? aiProvider + ' ✅ (' + process.env.OPENAI_API_KEY.substring(0, 8) + '...)' : '❌ NOT FOUND'}`)
 })

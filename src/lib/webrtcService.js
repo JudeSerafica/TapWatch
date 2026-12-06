@@ -3,7 +3,7 @@
  * Handles peer-to-peer connection establishment and media streaming
  */
 
-import { supabase } from './supabase'
+import { supabase, uniqueChannelName } from './supabase'
 
 class WebRTCService {
   constructor() {
@@ -218,7 +218,7 @@ class WebRTCService {
   setupSignalingChannel() {
     // Listen for signaling messages
     this.signalingChannel = supabase
-      .channel(`call:${this.callId}`)
+      .channel(uniqueChannelName(`call:${this.callId}`))
       .on('postgres_changes', 
         { 
           event: 'INSERT', 

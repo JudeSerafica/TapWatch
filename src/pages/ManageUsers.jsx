@@ -10,6 +10,9 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/useAuth'
 import TopBar from '../components/TopBar'
 import AdminMobileBottomNav from '../components/AdminMobileBottomNav'
+import { Skeleton, SkeletonAvatar, SkeletonStatCard } from '../components/ui/skeleton'
+import { useAdminUsers, useInvalidateAdminUsers } from '../hooks/useAdminData'
+import { secureFetch } from '../lib/secureApi'
 
 /* ─── helpers ─────────────────────────────────────── */
 const fmtDate = (d) =>
@@ -676,9 +679,11 @@ function TopActiveUsers({ users }) {
 /* ─── main page ──────────────────────────────────── */
 export default function ManageUsers() {
   const { profile: adminProfile } = useAuth()
-  const [users,      setUsers]      = useState([])
-  const [loading,    setLoading]    = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+
+  // ── TanStack Query: cached user list ─────────────────────────────────────
+  const { data: users = [], isLoading: loading, isFetching: refreshing } = useAdminUsers()
+  const invalidateUsers = useInvalidateAdminUsers()
+
   const [search,     setSearch]     = useState('')
   const [filter,     setFilter]     = useState('all')
   const [sort,       setSort]       = useState('newest')
@@ -699,7 +704,12 @@ export default function ManageUsers() {
     setTimeout(()=>setToast(null),3500)
   }
 
-  /* ── auto-expire: check on load and mark expired suspensions active=false ── */
+  /* ── fetchUsers shim: triggers a cache invalidation to refetch ── */
+  const fetchUsers = useCallback((silent=false) => {
+    invalidateUsers()
+  }, [invalidateUsers])
+
+  /* ── auto-expire: runs as a side-effect when users load ── */
   const checkExpiredSuspensions = useCallback(async (profiles) => {
     const now = new Date()
     const expired = (profiles||[]).filter(p =>
@@ -715,7 +725,6 @@ export default function ManageUsers() {
         suspension_expires_at: null,
         suspension_reason: null,
       }).eq('id', p.id)
-      // log expiry
       try {
         await supabase.from('suspension_history').insert({
           user_id: p.id,
@@ -726,50 +735,13 @@ export default function ManageUsers() {
         })
       } catch (_) {}
     }
-  }, [adminProfile?.id])
+    // Refresh the cache after expiry corrections
+    if (expired.length > 0) invalidateUsers()
+  }, [adminProfile?.id, invalidateUsers])
 
-  const fetchUsers = useCallback(async (silent=false) => {
-    if (silent) setRefreshing(true)
-    else setLoading(true)
-    try {
-      const { data: profiles, error: profErr } = await supabase
-        .from('profiles')
-        .select('id, resident_id, full_name, email, phone, purok, address, role, verification_status, created_at, updated_at, is_suspended, suspension_started_at, suspension_expires_at, suspension_reason, suspended_by')
-        .order('created_at', { ascending: false })
-
-      if (profErr) throw profErr
-
-      // Auto-expire before display
-      await checkExpiredSuspensions(profiles)
-
-      const { data: incidents } = await supabase.from('incidents').select('user_id, status, is_sos')
-      const countMap = {}
-      ;(incidents||[]).forEach(({user_id,status,is_sos})=>{
-        if (!user_id) return
-        if (!countMap[user_id]) countMap[user_id]={totalReports:0,resolvedReports:0,sosCount:0}
-        countMap[user_id].totalReports++
-        if (status==='resolved') countMap[user_id].resolvedReports++
-        if (is_sos) countMap[user_id].sosCount++
-      })
-
-      const enriched = (profiles||[]).map(p => ({
-        ...p,
-        is_suspended: p.is_suspended ?? false,
-        totalReports:    countMap[p.id]?.totalReports    ?? 0,
-        resolvedReports: countMap[p.id]?.resolvedReports ?? 0,
-        sosCount:        countMap[p.id]?.sosCount        ?? 0,
-      }))
-      setUsers(enriched)
-    } catch (err) {
-      console.error('ManageUsers fetch error:', err)
-      showToast('Failed to load users.', 'error')
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [checkExpiredSuspensions])
-
-  useEffect(() => { fetchUsers() }, [fetchUsers])
+  useEffect(() => {
+    if (users.length > 0) checkExpiredSuspensions(users)
+  }, [users, checkExpiredSuspensions])
 
   /* ── derived stats ── */
   const stats = {
@@ -934,14 +906,10 @@ export default function ManageUsers() {
         try { await supabase.from('suspension_history').insert({ user_id:user.id, suspended_by:adminProfile?.id||user.id, action:'unsuspend', reason:'Manually unsuspended by administrator' }) } catch (_) {}
       }
       if (action==='delete') {
-        const res = await fetch('/api/admin/delete-user', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: user.id }),
-        })
+        const { data: { session } } = await supabase.auth.getSession()
+        const res = await secureFetch('/api/admin/delete-user', { userId: user.id }, { token: session?.access_token })
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
-          throw new Error(data.error || 'Failed to delete user.')
+          throw new Error(res.data?.error || 'Failed to delete user.')
         }
         if (drawerUser?.id===user.id) setDrawerUser(null)
       }
@@ -987,11 +955,15 @@ export default function ManageUsers() {
 
         {/* stat cards */}
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+          {loading ? (
+            Array.from({ length: 5 }).map((_, i) => <SkeletonStatCard key={i} layout="row" />)
+          ) : (<>
           <StatCard icon={Users}       label="Total Users"     value={stats.total}        color="bg-blue-600"/>
           <StatCard icon={CheckCircle} label="Verified"        value={stats.verified}     color="bg-emerald-500"/>
           <StatCard icon={Activity}    label="Active Accounts" value={stats.active}       color="bg-cyan-500"/>
           <StatCard icon={Crown}       label="Administrators"  value={stats.admins}       color="bg-purple-500"/>
           <StatCard icon={Ban}         label="Suspended"       value={stats.suspended}    color="bg-red-500"/>
+          </>)}
         </div>
 
         {!loading && <TopActiveUsers users={users}/>}
@@ -1030,8 +1002,21 @@ export default function ManageUsers() {
         {/* user table */}
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden w-full">
           {loading ? (
-            <div className="flex items-center justify-center py-24 text-gray-400 text-sm gap-2">
-              <RefreshCw size={16} className="animate-spin"/> Loading users…
+            <div className="divide-y divide-gray-100" aria-busy="true" aria-label="Loading users">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-3 px-4 md:px-5 py-4">
+                  <SkeletonAvatar size="w-10 h-10" />
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <Skeleton className="h-3.5 w-36 rounded" />
+                    <Skeleton className="h-3 w-48 rounded" />
+                  </div>
+                  <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                  </div>
+                  <Skeleton className="h-8 w-8 rounded-lg flex-shrink-0" />
+                </div>
+              ))}
             </div>
           ) : visible.length===0 ? (
             <div className="flex flex-col items-center justify-center py-24 text-gray-400">

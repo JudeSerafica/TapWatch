@@ -18,6 +18,8 @@ import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { getIncidents, subscribeToIncidents } from '../lib/database'
 import IncidentIcon from '../components/IncidentIcon'
 import { playSOSAlarm, playReportAlarm } from '../lib/alarmService'
+import { SkeletonMap } from '../components/ui/skeleton'
+import { useIncidents, useNewIncidentAlarm } from '../hooks/useIncidents'
 
 const typeColors = {
   crime: '#9333ea',
@@ -103,50 +105,20 @@ function MapBoundsHandler() {
 
 export default function AdminMap() {
 
-  const [incidents, setIncidents] = useState([])
-  const [loading, setLoading] = useState(true)
+  // ── TanStack Query: cached incidents, realtime-patched by useIncidents ────
+  const { data: incidents = [], isLoading: loading } = useIncidents()
   const [typeFilter, setTypeFilter] = useState('All Types')
   const [statusFilter, setStatusFilter] = useState('All Status')
   const [isSatellite, setIsSatellite] = useState(false)
 
-  useEffect(() => {
-    const loadIncidents = async () => {
-      const { data, error } = await getIncidents()
-      if (error) {
-        console.error('Error fetching incidents:', error)
-      } else {
-        setIncidents(data || [])
-      }
-      setLoading(false)
+  // ── Alarm side-effects: only fire for genuinely NEW realtime incidents ──────
+  useNewIncidentAlarm(incidents, (inc) => {
+    if (inc.is_sos && inc.status === 'pending') {
+      playSOSAlarm()
+    } else {
+      playReportAlarm()
     }
-    
-    loadIncidents()
-
-    const subscription = subscribeToIncidents((payload) => {
-      if (payload.eventType === 'INSERT') {
-        setIncidents((prev) => [payload.new, ...prev])
-        
-        // 🔔 Play alarm sound when new incident arrives on map
-        if (payload.new.is_sos && payload.new.status === 'pending') {
-          console.log('🚨 [AdminMap] New SOS emergency alert on map!')
-          playSOSAlarm()
-        } else {
-          console.log('🔔 [AdminMap] New incident on map')
-          playReportAlarm()
-        }
-      } else if (payload.eventType === 'UPDATE') {
-        setIncidents((prev) =>
-          prev.map((i) => (i.id === payload.new.id ? payload.new : i))
-        )
-      } else if (payload.eventType === 'DELETE') {
-        setIncidents((prev) =>
-          prev.filter((i) => i.id !== payload.old.id)
-        )
-      }
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
+  })
 
   const filtered = incidents.filter((i) => {
     if (
@@ -168,19 +140,14 @@ export default function AdminMap() {
 
   if (loading) {
     return (
-      <div className="pb-16 md:pb-0">
-        <TopBar 
-          title="Incident Map" 
-          showNotifications={true}
-          showUserMenu={true}
-        >
+      <div className="pb-16 md:pb-0" aria-busy="true" aria-label="Loading map">
+        <TopBar title="Incident Map" showNotifications={true} showUserMenu={true}>
           <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium border border-blue-200">Official</span>
         </TopBar>
-
-        <div className="p-4 md:p-6 flex items-center justify-center min-h-[calc(100vh-80px)]">
-          <div className="text-gray-500">Loading map...</div>
+        <AdminNavTabs />
+        <div className="p-4 md:p-6">
+          <SkeletonMap className="h-[calc(100vh-180px)]" showLabel={true} />
         </div>
-
         <AdminMobileBottomNav />
       </div>
     )

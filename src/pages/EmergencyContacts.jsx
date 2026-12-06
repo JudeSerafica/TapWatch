@@ -6,10 +6,15 @@ import { supabase } from '../lib/supabase'
 import { useCallManager } from '../hooks/useCallManager'
 import CallOptionsModal from '../components/CallOptionsModal'
 import CallModal from '../components/CallModal'
+import { Skeleton, SkeletonAvatar } from '../components/ui/skeleton'
+import { useEmergencyContacts, useUpsertContact, useDeleteContact } from '../hooks/useAdminData'
 
 export default function EmergencyContacts() {
-  const [contacts, setContacts] = useState([])
-  const [loading, setLoading] = useState(true)
+  // ── TanStack Query: cached contacts ─────────────────────────────────────
+  const { data: contacts = [], isLoading: loading } = useEmergencyContacts()
+  const upsertContact = useUpsertContact()
+  const deleteContactMutation = useDeleteContact()
+
   const [showForm, setShowForm] = useState(false)
   const [editingContact, setEditingContact] = useState(null)
   const [uploading, setUploading] = useState(false)
@@ -82,25 +87,8 @@ export default function EmergencyContacts() {
     endCall
   } = useCallManager()
 
-  useEffect(() => {
-    fetchContacts()
-  }, [])
-
-  const fetchContacts = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('emergency_contacts')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      setContacts(data || [])
-    } catch (error) {
-      console.error('Error fetching contacts:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // fetchContacts shim — the hook auto-fetches; kept for legacy callers below
+  const fetchContacts = () => {} // no-op: cache is managed by useEmergencyContacts
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -1488,7 +1476,18 @@ export default function EmergencyContacts() {
 
           {/* Loading State */}
           {loading && (
-            <div className="text-center py-12 text-gray-500">Loading contacts...</div>
+            <div className="space-y-3 p-4" aria-busy="true" aria-label="Loading contacts">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-4 bg-white rounded-xl p-4 shadow-sm">
+                  <SkeletonAvatar size="w-14 h-14" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-36 rounded" />
+                    <Skeleton className="h-3 w-24 rounded" />
+                  </div>
+                  <Skeleton className="h-9 w-9 rounded-full flex-shrink-0" />
+                </div>
+              ))}
+            </div>
           )}
           </div>
         </main>

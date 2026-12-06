@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
-import { sendPhoneSignupOTP, verifyPhoneSignupOTP, maskPhone } from '../lib/phoneAuth'
+import { sendPhoneSignupOTP, resendPhoneSignupOTP, verifyPhoneSignupOTP, maskPhone } from '../lib/phoneAuth'
 import { FaShieldAlt, FaUsers, FaBell, FaEye, FaEyeSlash, FaEnvelope, FaPhone } from 'react-icons/fa'
 
 // Password strength checker
@@ -19,9 +19,10 @@ const strengthColor  = ['bg-red-400', 'bg-red-400', 'bg-yellow-400', 'bg-blue-50
 const strengthText   = ['text-red-500', 'text-red-500', 'text-yellow-600', 'text-blue-600', 'text-green-600']
 
 // ── Email API endpoints (UNCHANGED) ──────────────────────────────────────────
-import API_BASE_URL from '../config'
-const SEND_OTP_URL   = `${API_BASE_URL}/api/signup`
-const VERIFY_OTP_URL = `${API_BASE_URL}/api/verify`
+import { secureFetch } from '../lib/secureApi'
+// Both requests carry the password / OTP code, so they go out encrypted.
+const SEND_OTP_PATH   = '/api/signup'
+const VERIFY_OTP_PATH = '/api/verify'
 
 const USER_MESSAGES = {
   'User already registered': 'An account with this email already exists.',
@@ -50,7 +51,7 @@ function isMobileScreen() {
    ═══════════════════════════════════════════════════════════════════════ */
 const PHONE_OTP_RESEND_SECONDS = 60
 
-function PhoneSignupOtpScreen({ pendingPhone, pendingName, onVerify, onBack, verifying, error }) {
+function PhoneSignupOtpScreen({ pendingPhone, onVerify, onBack, verifying, error }) {
   const [digits, setDigits]           = useState(['', '', '', '', '', ''])
   const [countdown, setCountdown]     = useState(PHONE_OTP_RESEND_SECONDS)
   const [resending, setResending]     = useState(false)
@@ -110,12 +111,9 @@ function PhoneSignupOtpScreen({ pendingPhone, pendingName, onVerify, onBack, ver
     setResending(true)
     setResendError('')
     setResendOk(false)
-    // Re-send using the same phone + name; password not needed for resend trigger
-    // We call sendPhoneSignupOTP with a dummy password — server just needs phone/name to re-trigger
-    // Actually use a dedicated resend: signInWithOtp via send-otp endpoint
-    const { phone: _, waitSeconds, error: resendErr } = await sendPhoneSignupOTP(pendingPhone, 'resend-placeholder', pendingName || 'Resident')
+    const { waitSeconds, error: resendErr } = await resendPhoneSignupOTP(pendingPhone)
     setResending(false)
-    if (resendErr && !resendErr.includes('already registered')) {
+    if (resendErr) {
       setResendError(resendErr)
     } else {
       setResendOk(true)
@@ -914,13 +912,9 @@ export default function Signup() {
     // ── Email: Send OTP (UNCHANGED) ──────────────────────────────────────────
     if (form.mode === 'email' && !showEmailOtp) {
       try {
-        const response = await fetch(SEND_OTP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: form.email.trim(), password: form.password.trim() }),
+        const { data: result, ...response } = await secureFetch(SEND_OTP_PATH, {
+          email: form.email.trim(), password: form.password.trim(),
         })
-        const text = await response.text()
-        const result = text ? JSON.parse(text) : {}
         setLoading(false)
         if (!response.ok) {
           setError(response.status === 429 ? 'Please wait before requesting another code.' : friendlyError(result.error))
@@ -934,13 +928,9 @@ export default function Signup() {
     // ── Email: Verify OTP (UNCHANGED) ─────────────────────────────────────────
     if (form.mode === 'email' && showEmailOtp) {
       try {
-        const response = await fetch(VERIFY_OTP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: form.email.trim(), code: form.otp.trim(), password: form.password.trim(), name: form.name.trim() }),
+        const { data: result, ...response } = await secureFetch(VERIFY_OTP_PATH, {
+          email: form.email.trim(), code: form.otp.trim(), password: form.password.trim(), name: form.name.trim(),
         })
-        const text = await response.text()
-        const result = text ? JSON.parse(text) : {}
         setLoading(false)
         if (!response.ok) { setError(friendlyError(result.error)) }
         else { setSignupSuccess(true); setTimeout(() => navigate('/login'), 2500) }

@@ -5,6 +5,7 @@ import { FaPersonRunning } from 'react-icons/fa6'
 import { MdPendingActions } from 'react-icons/md'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from '../lib/i18n'
+import { Skeleton, SkeletonIncidentCard } from '../components/ui/skeleton'
 
 import {
   MapContainer,
@@ -30,6 +31,7 @@ import { useSidebar } from '../context/SidebarContext'
 import { getIncidents, subscribeToIncidents } from '../lib/database'
 import { supabase } from '../lib/supabase'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
+import { useIncidents } from '../hooks/useIncidents'
 
 import {
   FaMapPin,
@@ -710,61 +712,8 @@ function CommunityAlertsModal({ isOpen, onClose, incidents }) {
 ───────────────────────────────────────────── */
 
 function EmergencyHotlineModal({ isOpen, onClose }) {
-  const [activeTab, setActiveTab] = useState('emergency') // 'emergency' or 'officials'
   const [barangayContacts, setBarangayContacts] = useState([])
   const [loadingContacts, setLoadingContacts] = useState(true)
-
-  // Emergency hotline numbers
-  const emergencyNumbers = [
-    {
-      id: 1,
-      name: 'National Emergency Hotline',
-      number: '911',
-      description: 'Police, Fire, Medical Emergency',
-      icon: '🚨',
-      color: 'red'
-    },
-    {
-      id: 2,
-      name: 'PNP Hotline',
-      number: '117',
-      description: 'Philippine National Police',
-      icon: '👮',
-      color: 'blue'
-    },
-    {
-      id: 3,
-      name: 'NDRRMC',
-      number: '(02) 8911-1406',
-      description: 'Disaster Response',
-      icon: '🆘',
-      color: 'orange'
-    },
-    {
-      id: 4,
-      name: 'Red Cross',
-      number: '143',
-      description: 'Emergency Medical Services',
-      icon: '🏥',
-      color: 'red'
-    },
-    {
-      id: 5,
-      name: 'BFP Fire Emergency',
-      number: '(02) 8426-0219',
-      description: 'Bureau of Fire Protection',
-      icon: '🚒',
-      color: 'orange'
-    },
-    {
-      id: 6,
-      name: 'Coast Guard',
-      number: '(02) 8527-8481',
-      description: 'Maritime Emergency',
-      icon: '⚓',
-      color: 'blue'
-    }
-  ]
 
   // Fetch barangay officials from database
   useEffect(() => {
@@ -819,14 +768,14 @@ function EmergencyHotlineModal({ isOpen, onClose }) {
     >
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* HEADER */}
-        <div className="px-5 py-4 flex items-start justify-between gap-3 bg-red-600">
+        <div className="px-5 py-4 flex items-start justify-between gap-3 bg-blue-700">
           <div className="text-white">
             <div className="flex items-center gap-2 mb-0.5">
-              <span className="text-2xl">🚨</span>
-              <span className="font-bold text-lg">Emergency Contacts</span>
+              <Shield size={22} />
+              <span className="font-bold text-lg">Barangay Officials</span>
             </div>
             <p className="text-xs opacity-90">
-              Quick access to emergency services
+              Contact your barangay officials for immediate help
             </p>
           </div>
           <button
@@ -837,134 +786,60 @@ function EmergencyHotlineModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* TABS */}
-        <div className="flex border-b border-gray-200 bg-gray-50">
-          <button
-            onClick={() => setActiveTab('emergency')}
-            className={`flex-1 px-6 py-3 text-sm font-medium transition ${
-              activeTab === 'emergency'
-                ? 'text-red-600 border-b-2 border-red-600 bg-white'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            <div className="flex items-center justify-center gap-2">
-              <AlertCircle size={18} />
-              Emergency Hotlines
-            </div>
-          </button>
-          <button
-            onClick={() => setActiveTab('officials')}
-            className={`flex-1 px-6 py-3 text-sm font-medium transition ${
-              activeTab === 'officials'
-                ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            <div className="flex items-center justify-center gap-2">
-              <Shield size={18} />
-              Barangay Officials
-            </div>
-          </button>
-        </div>
-
         {/* CONTENT */}
         <div className="flex-1 overflow-y-auto p-5">
-          {/* Emergency Numbers Tab */}
-          {activeTab === 'emergency' && (
-            <div className="space-y-3">
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
-                <p className="text-sm text-red-800 font-medium">
-                  🚨 For life-threatening emergencies, call 911 immediately
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {emergencyNumbers.map((emergency) => (
-                  <a
-                    key={emergency.id}
-                    href={`tel:${emergency.number}`}
-                    className="bg-white border-2 border-gray-200 rounded-xl p-4 hover:border-red-300 hover:shadow-md transition group"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="text-3xl">{emergency.icon}</div>
-                      <div className="flex-1 min-w-0">
-                        <h4 className="font-bold text-gray-900 text-sm mb-1">
-                          {emergency.name}
-                        </h4>
-                        <p className="text-xs text-gray-600 mb-2">
-                          {emergency.description}
-                        </p>
-                        <div className="flex items-center gap-2 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg">
-                          <Phone size={14} className="text-red-600" />
-                          <span className="text-sm font-bold text-red-600">
-                            {emergency.number}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </a>
-                ))}
-              </div>
+          {loadingContacts ? (
+            <div className="text-center py-12 text-gray-500">
+              Loading contacts...
             </div>
-          )}
+          ) : barangayContacts.length === 0 ? (
+            <div className="text-center py-12">
+              <User size={48} className="mx-auto text-gray-300 mb-4" />
+              <p className="text-gray-500">No barangay officials available</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {barangayContacts.map((contact) => (
+                <div
+                  key={contact.id}
+                  className="bg-gray-50 rounded-xl p-4 border border-gray-200"
+                >
+                  <div className="flex flex-col items-center text-center mb-3">
+                    {contact.photo_url ? (
+                      <img
+                        src={contact.photo_url}
+                        alt={contact.name}
+                        className="w-20 h-20 rounded-full object-cover mb-3 border-2 border-gray-200"
+                      />
+                    ) : (
+                      <div className="w-20 h-20 rounded-full bg-blue-100 flex items-center justify-center mb-3 border-2 border-gray-200">
+                        <User size={32} className="text-blue-600" />
+                      </div>
+                    )}
+                    <h4 className="font-bold text-gray-900">{contact.name}</h4>
+                    <p className="text-sm text-blue-600 font-medium">{contact.position}</p>
+                  </div>
 
-          {/* Barangay Officials Tab */}
-          {activeTab === 'officials' && (
-            <div>
-              {loadingContacts ? (
-                <div className="text-center py-12 text-gray-500">
-                  Loading contacts...
-                </div>
-              ) : barangayContacts.length === 0 ? (
-                <div className="text-center py-12">
-                  <User size={48} className="mx-auto text-gray-300 mb-4" />
-                  <p className="text-gray-500">No barangay officials available</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {barangayContacts.map((contact) => (
-                    <div
-                      key={contact.id}
-                      className="bg-gray-50 rounded-xl p-4 border border-gray-200"
+                  <div className="space-y-2">
+                    <a
+                      href={`tel:${contact.phone}`}
+                      className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-green-50 hover:border-green-300 transition"
                     >
-                      <div className="flex flex-col items-center text-center mb-3">
-                        {contact.photo_url ? (
-                          <img
-                            src={contact.photo_url}
-                            alt={contact.name}
-                            className="w-20 h-20 rounded-full object-cover mb-3 border-2 border-gray-200"
-                          />
-                        ) : (
-                          <div className="w-20 h-20 rounded-full bg-blue-100 flex items-center justify-center mb-3 border-2 border-gray-200">
-                            <User size={32} className="text-blue-600" />
-                          </div>
-                        )}
-                        <h4 className="font-bold text-gray-900">{contact.name}</h4>
-                        <p className="text-sm text-blue-600 font-medium">{contact.position}</p>
-                      </div>
-
-                      <div className="space-y-2">
-                        <a
-                          href={`tel:${contact.phone}`}
-                          className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-green-50 hover:border-green-300 transition"
-                        >
-                          <Phone size={16} className="text-green-600" />
-                          {contact.phone}
-                        </a>
-                        {contact.email && (
-                          <a
-                            href={`mailto:${contact.email}`}
-                            className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-blue-50 hover:border-blue-300 transition"
-                          >
-                            <Mail size={16} className="text-blue-600" />
-                            <span className="truncate">{contact.email}</span>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                      <Phone size={16} className="text-green-600" />
+                      {contact.phone}
+                    </a>
+                    {contact.email && (
+                      <a
+                        href={`mailto:${contact.email}`}
+                        className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-blue-50 hover:border-blue-300 transition"
+                      >
+                        <Mail size={16} className="text-blue-600" />
+                        <span className="truncate">{contact.email}</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -994,15 +869,12 @@ export default function Dashboard() {
   const { profile, signOut } = useAuth()
   const { isCollapsed } = useSidebar()
 
-  const [incidents, setIncidents] = useState([])
-  const [loading, setLoading] = useState(true)
-
-  const [myReports, setMyReports] =
-    useState({
-      pending: 0,
-      responding: 0,
-      resolved: 0,
-    })
+  // ── TanStack Query: incidents cached with stale-while-revalidate ──────────
+  const {
+    data: incidents = [],
+    isLoading: loading,
+    isFetching,
+  } = useIncidents()
 
   const [selectedStatusFilter, setSelectedStatusFilter] = useState(null) // NEW: For filtering by status
 
@@ -1166,148 +1038,27 @@ export default function Dashboard() {
     }
   )
 
-  /* LOAD INCIDENTS */
-
-  useEffect(() => {
-
-    const loadIncidents = async () => {
-
-      const { data, error } =
-        await getIncidents()
-
-      if (error) {
-        console.error(
-          'Error fetching incidents:',
-          error
-        )
-      } else {
-
-        setIncidents(data || [])
-
-        if (profile?.id) {
-
-          const userIncidents =
-            (data || []).filter(
-              (i) => i.user_id === profile.id
-            )
-
-          setMyReports({
-            pending:
-              userIncidents.filter(
-                (i) => i.status === 'pending'
-              ).length,
-
-            responding:
-              userIncidents.filter(
-                (i) => i.status === 'responding'
-              ).length,
-
-            resolved:
-              userIncidents.filter(
-                (i) => i.status === 'resolved'
-              ).length,
-          })
-        }
-      }
-
-      setLoading(false)
+  /* MY REPORTS — derived from cached incidents on every render.
+     (Computed directly instead of via useEffect + setState: `incidents`
+     defaults to a fresh [] while loading, which made the effect loop.) */
+  const myReports = (() => {
+    const mine = profile?.id
+      ? incidents.filter((i) => i.user_id === profile.id)
+      : []
+    return {
+      pending: mine.filter((i) => i.status === 'pending').length,
+      responding: mine.filter((i) => i.status === 'responding').length,
+      resolved: mine.filter((i) => i.status === 'resolved').length,
     }
+  })()
 
-    loadIncidents()
+  // Keep an open incident modal in sync with realtime updates / deletions
+  const liveSelectedIncident = selectedIncident
+    ? incidents.find((i) => i.id === selectedIncident.id) || selectedIncident
+    : null
 
-    // Re-fetch incidents when user returns to the app (e.g. after switching to another app on Android)
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        loadIncidents()
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    const subscription =
-      subscribeToIncidents((payload) => {
-
-        if (payload.eventType === 'INSERT') {
-
-          setIncidents((prev) => [
-            payload.new,
-            ...prev,
-          ])
-
-        } else if (
-          payload.eventType === 'UPDATE'
-        ) {
-
-          setIncidents((prev) =>
-            prev.map((i) =>
-              i.id === payload.new.id
-                ? payload.new
-                : i
-            )
-          )
-
-          setSelectedIncident((prev) =>
-            prev?.id === payload.new.id
-              ? payload.new
-              : prev
-          )
-
-        } else if (
-          payload.eventType === 'DELETE'
-        ) {
-
-          setIncidents((prev) =>
-            prev.filter(
-              (i) => i.id !== payload.old.id
-            )
-          )
-
-          setSelectedIncident((prev) =>
-            prev?.id === payload.old.id
-              ? null
-              : prev
-          )
-        }
-      })
-
-    return () => {
-      subscription.unsubscribe()
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-
-  }, [profile?.id])
-
-  /* UPDATE REPORTS */
-
-  useEffect(() => {
-
-    if (profile?.id) {
-
-      const userIncidents =
-        incidents.filter(
-          (i) => i.user_id === profile.id
-        )
-
-      setMyReports({
-        pending:
-          userIncidents.filter(
-            (i) => i.status === 'pending'
-          ).length,
-
-        responding:
-          userIncidents.filter(
-            (i) => i.status === 'responding'
-          ).length,
-
-        resolved:
-          userIncidents.filter(
-            (i) => i.status === 'resolved'
-          ).length,
-      })
-    }
-
-  }, [incidents, profile?.id])
-
-  const recentAlerts = incidents
+  // Copy before sorting — never mutate the shared query cache
+  const recentAlerts = [...incidents]
     .sort(
       (a, b) =>
         new Date(b.created_at) -
@@ -1476,7 +1227,10 @@ export default function Dashboard() {
                   onClick={() => setSelectedStatusFilter('pending')}
                   className="rounded-xl p-3 text-center bg-blue-50 active:bg-blue-100"
                 >
-                  <p className="text-2xl font-black text-blue-600">{loading ? '…' : myReports.pending}</p>
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto mb-1 rounded" />
+                    : <p className="text-2xl font-black text-blue-600">{myReports.pending}</p>
+                  }
                   <div className="flex items-center justify-center gap-1 mt-1">
                     <MdPendingActions className="text-blue-500 text-xs" />
                     <p className="text-xs text-blue-600 font-semibold">Pending</p>
@@ -1486,7 +1240,10 @@ export default function Dashboard() {
                   onClick={() => setSelectedStatusFilter('responding')}
                   className="rounded-xl p-3 text-center bg-yellow-50 active:bg-yellow-100"
                 >
-                  <p className="text-2xl font-black text-yellow-500">{loading ? '…' : myReports.responding}</p>
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto mb-1 rounded" />
+                    : <p className="text-2xl font-black text-yellow-500">{myReports.responding}</p>
+                  }
                   <div className="flex items-center justify-center gap-1 mt-1">
                     <FaPersonRunning className="text-yellow-500 text-xs" />
                     <p className="text-xs text-yellow-600 font-semibold">Responding</p>
@@ -1496,7 +1253,10 @@ export default function Dashboard() {
                   onClick={() => setSelectedStatusFilter('resolved')}
                   className="rounded-xl p-3 text-center bg-green-50 active:bg-green-100"
                 >
-                  <p className="text-2xl font-black text-green-600">{loading ? '…' : myReports.resolved}</p>
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto mb-1 rounded" />
+                    : <p className="text-2xl font-black text-green-600">{myReports.resolved}</p>
+                  }
                   <div className="flex items-center justify-center gap-1 mt-1">
                     <FaRegCheckCircle className="text-green-500 text-xs" />
                     <p className="text-xs text-green-600 font-semibold">Resolved</p>
@@ -1515,9 +1275,11 @@ export default function Dashboard() {
 
               <div className="divide-y divide-gray-100">
                 {loading ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-gray-400 text-sm">
-                    <Clock size={14} className="animate-spin" /> Loading…
-                  </div>
+                  <>
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <SkeletonIncidentCard key={i} />
+                    ))}
+                  </>
                 ) : recentAlerts.length === 0 ? (
                   <div className="text-center py-10 text-gray-400 text-sm">
                     <FaBell className="mx-auto mb-2 text-2xl text-gray-300" />
@@ -1707,7 +1469,10 @@ export default function Dashboard() {
                 className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-4 text-center hover:shadow-md transition cursor-pointer"
               >
                 <div className="text-2xl md:text-3xl font-bold text-blue-600">
-                  {loading ? '...' : myReports.pending}
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto rounded" />
+                    : myReports.pending
+                  }
                 </div>
                 <div className="text-xs text-blue-700 mt-2 font-medium flex items-center justify-center gap-1">
                   <MdPendingActions className="text-sm" /> Pending
@@ -1719,7 +1484,10 @@ export default function Dashboard() {
                 className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-lg p-4 text-center hover:shadow-md transition cursor-pointer"
               >
                 <div className="text-2xl md:text-3xl font-bold text-amber-600">
-                  {loading ? '...' : myReports.responding}
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto rounded" />
+                    : myReports.responding
+                  }
                 </div>
                 <div className="text-xs text-amber-700 mt-2 font-medium flex items-center justify-center gap-1">
                   <FaPersonRunning className="text-sm" /> Responding
@@ -1731,7 +1499,10 @@ export default function Dashboard() {
                 className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-4 text-center hover:shadow-md transition cursor-pointer"
               >
                 <div className="text-2xl md:text-3xl font-bold text-green-600">
-                  {loading ? '...' : myReports.resolved}
+                  {loading
+                    ? <Skeleton className="h-8 w-10 mx-auto rounded" />
+                    : myReports.resolved
+                  }
                 </div>
                 <div className="text-xs text-green-700 mt-2 font-medium flex items-center justify-center gap-1">
                   <FaRegCheckCircle className="text-sm" /> Resolved
@@ -1757,9 +1528,10 @@ export default function Dashboard() {
 
               {loading ? (
 
-                <div className="inline-flex items-center gap-2 text-xs text-gray-400">
-                  <Clock size={14} className="animate-spin" />
-                  Loading alerts...
+                <div className="space-y-0 divide-y divide-gray-100">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <SkeletonIncidentCard key={i} />
+                  ))}
                 </div>
 
               ) : recentAlerts.length === 0 ? (
@@ -1852,7 +1624,7 @@ export default function Dashboard() {
 
       {selectedIncident && !selectedStatusFilter && (
         <IncidentMapModal
-          incident={selectedIncident}
+          incident={liveSelectedIncident}
           onClose={() =>
             setSelectedIncident(null)
           }

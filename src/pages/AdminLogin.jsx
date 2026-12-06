@@ -102,28 +102,21 @@ export default function AdminLogin() {
     try {
       const email = form.email.trim().toLowerCase()
 
-      // Step 1: Check role AND lockout state BEFORE creating any session
-      const { data: profileRow } = await supabase
-        .from('profiles')
-        .select('role, login_attempts, locked_until')
-        .eq('email', email)
-        .maybeSingle()
+      // Step 1: Lockout check BEFORE creating any session — DB first (reveals
+      // only the lock time, never role or profile data), session fallback
+      let dbLockedUntil = null
+      try {
+        const { data: lockData } = await supabase.rpc('get_login_lock', { p_email: email })
+        dbLockedUntil = lockData || null
+      } catch { /* fall back to session counter */ }
 
-      // Wrong portal — resident trying admin portal
-      if (profileRow && profileRow.role !== 'admin') {
-        setSubmitting(false)
-        setWrongPortal(true)
-        return
-      }
-
-      // Lockout check — DB first, session fallback
       const sessionState  = sessionGetAttempts(email)
-      const dbLocked      = profileRow?.locked_until && new Date(profileRow.locked_until).getTime() > Date.now()
+      const dbLocked      = dbLockedUntil && new Date(dbLockedUntil).getTime() > Date.now()
       const sessionLocked = sessionState.lockedUntil && new Date(sessionState.lockedUntil).getTime() > Date.now()
 
       if (dbLocked || sessionLocked) {
         setSubmitting(false)
-        const lockTime = dbLocked ? profileRow.locked_until : sessionState.lockedUntil
+        const lockTime = dbLocked ? dbLockedUntil : sessionState.lockedUntil
         const timeLeft = formatUnlockTime(lockTime)
         setLockedMsg(
           `Too many failed login attempts. Please try again${timeLeft ? ` in ${timeLeft}` : ' later'}.`
@@ -131,7 +124,7 @@ export default function AdminLogin() {
         return
       }
 
-      // Step 2: Role is admin (or no profile yet) — attempt sign-in
+      // Step 2: Attempt sign-in (role is checked on the user's own profile after)
       const { error: signInError } = await signIn({ email, password: form.password.trim() })
 
       if (signInError) {
@@ -175,6 +168,20 @@ export default function AdminLogin() {
       sessionResetAttempts(email)
       try { await supabase.rpc('reset_login_attempts', { p_email: email }) } catch { /* non-critical */ }
       setAttemptsLeft(null)
+
+      // Wrong portal — resident trying admin portal
+      const { data: { user: signedInUser } } = await supabase.auth.getUser()
+      const { data: profileRow } = signedInUser
+        ? await supabase.from('profiles').select('role').eq('id', signedInUser.id).maybeSingle()
+        : { data: null }
+
+      if (profileRow?.role !== 'admin') {
+        await supabase.auth.signOut()
+        setSubmitting(false)
+        setWrongPortal(true)
+        return
+      }
+
       setSubmitting(false)
       // AuthContext updates profile → useEffect redirects to /admin
 

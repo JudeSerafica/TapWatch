@@ -1,13 +1,13 @@
 import { TrendingUp, Calendar, Percent, Flame, MapPin } from 'lucide-react'
 import { Line, Doughnut, Bar } from 'react-chartjs-2'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, BarElement, ArcElement, Title, Tooltip, Legend, Filler } from 'chart.js'
-import { useState, useEffect } from 'react'
 import { useTranslation } from '../lib/i18n'
 import AdminNavTabs from '../components/AdminNavTabs'
 import TopBar from '../components/TopBar'
-import { getIncidentStats, getHotspots, getIncidents } from '../lib/database'
 import IncidentIcon from '../components/IncidentIcon'
 import AdminMobileBottomNav from '../components/AdminMobileBottomNav'
+import { Skeleton, SkeletonStatCard } from '../components/ui/skeleton'
+import { useIncidents } from '../hooks/useIncidents'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, ArcElement, Title, Tooltip, Legend, Filler)
 
@@ -19,71 +19,69 @@ const xy = { x:{grid:{display:false},ticks:{color:'#9ca3af',font:{size:11}}}, y:
 
 export default function Analytics() {
   const { t } = useTranslation()
-  const [stats, setStats] = useState(null)
-  const [incidents, setIncidents] = useState([])
-  const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    const loadStats = async () => {
-      // Parallel data fetching for faster loading
-      const [statsResult, hotspotsResult, incidentsResult] = await Promise.all([
-        getIncidentStats('7d'),
-        getHotspots(),
-        getIncidents()
-      ])
-      
-      if (incidentsResult.data) {
-        setIncidents(incidentsResult.data)
+  // ── TanStack Query: full incident list (cached + realtime-patched) ────────
+  // Every number on this page is derived from this one list so the charts stay
+  // consistent with each other and update live when reports change.
+  const { data: incidents = [], isLoading: loading, error } = useIncidents()
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+
+  // Last 7 calendar days, oldest first
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    d.setDate(d.getDate() - (6 - i))
+    return d
+  })
+  const weekStart = last7[0]
+
+  const stats = (() => {
+    const total = incidents.length
+    const byType = {}
+    const byStatus = {}
+    const byDay = {}
+    const byPurok = {}
+    let thisWeek = 0
+
+    incidents.forEach((inc) => {
+      byType[inc.type] = (byType[inc.type] || 0) + 1
+      byStatus[inc.status] = (byStatus[inc.status] || 0) + 1
+
+      const created = inc.created_at ? new Date(inc.created_at) : null
+      if (created && !isNaN(created) && created >= weekStart) {
+        thisWeek++
+        const k = dayKey(created)
+        byDay[k] = (byDay[k] || 0) + 1
       }
-      
-      if (statsResult.data) {
-        const total = statsResult.data.total
-        const resolved = statsResult.data.byStatus.resolved || 0
-        const rate = total > 0 ? Math.round((resolved/total)*100) : 0
-        
-        const tc = ['crime','accident','fire','flood','disturbance'].map(t=>statsResult.data.byType[t] || 0)
-        const sc = ['pending','responding','resolved'].map(s=>statsResult.data.byStatus[s] || 0)
-        
-        const hs = Object.entries(hotspotsResult.data || {}).sort((a,b)=>b[1].count-a[1].count).slice(0,5).map(([loc,d])=>{
-          const tt=Object.entries(d.types).sort((a,b)=>b[1]-a[1])[0]
-          return{location:loc,count:d.count,type:tt[0]}
-        })
 
-        setStats({
-          total,
-          thisWeek: 0,
-          rate,
-          tc,
-          sc,
-          hs
-        })
+      if (inc.purok) {
+        if (!byPurok[inc.purok]) byPurok[inc.purok] = { count: 0, types: {} }
+        byPurok[inc.purok].count++
+        byPurok[inc.purok].types[inc.type] = (byPurok[inc.purok].types[inc.type] || 0) + 1
       }
-      setLoading(false)
-    }
-    
-    loadStats()
-  }, [])
+    })
 
-  // Generate last 7 days labels dynamically
-  const getLast7Days = () => {
-    const days = []
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    
-    for (let i = 6; i >= 0; i--) {
-      const date = new Date()
-      date.setDate(date.getDate() - i)
-      const month = months[date.getMonth()]
-      const day = date.getDate()
-      days.push(`${month} ${day}`)
-    }
-    
-    return days
-  }
+    const resolved = byStatus.resolved || 0
+    const rate = total > 0 ? Math.round((resolved / total) * 100) : 0
+    const tc = Object.keys(T).map((type) => byType[type] || 0)
+    const sc = ['pending', 'responding', 'resolved'].map((s) => byStatus[s] || 0)
+    const trend = last7.map((d) => byDay[dayKey(d)] || 0)
+    const hs = Object.entries(byPurok)
+      .sort((a, b) => b[1].count - a[1].count)
+      .slice(0, 5)
+      .map(([loc, d]) => {
+        const top = Object.entries(d.types).sort((a, b) => b[1] - a[1])[0]
+        return { location: loc, count: d.count, type: top?.[0] || 'other' }
+      })
+    return { total, thisWeek, rate, tc, sc, hs, trend }
+  })()
 
-  const lineData = { 
-    labels: getLast7Days(), 
+  const lineData = {
+    labels: last7.map((d) => `${months[d.getMonth()]} ${d.getDate()}`),
     datasets: [{
-      data: [0, 0, 0, 0, 0, 0, stats?.total || 0],
+      data: stats.trend,
       borderColor: '#3b82f6',
       backgroundColor: 'rgba(59,130,246,0.1)',
       pointBackgroundColor: '#3b82f6',
@@ -94,7 +92,7 @@ export default function Analytics() {
       fill: true
     }] 
   }
-  const lineOpts = { ...base, scales:{...xy,y:{...xy.y,max:Math.max(4, (stats?.total||0)+1),ticks:{...xy.y.ticks,stepSize:1}}} }
+  const lineOpts = { ...base, scales:{...xy,y:{...xy.y,max:Math.max(4, Math.max(...stats.trend)+1),ticks:{...xy.y.ticks,stepSize:1}}} }
 
   const donutData = { labels:Object.values(T), datasets:[{data:stats?.tc||[0,0,0,0,0],backgroundColor:Object.values(C),borderWidth:0,hoverOffset:4}] }
   const donutOpts = { ...base, cutout:'65%' }
@@ -104,24 +102,59 @@ export default function Analytics() {
 
   const summaryStats = [
     {icon:Calendar,label:t('allIncidents'),value:stats?.total||0,color:'text-blue-700'},
-    {icon:Calendar,label:t('thisWeek'),value:0,color:'text-gray-700'},
+    {icon:Calendar,label:t('thisWeek'),value:stats.thisWeek,color:'text-gray-700'},
     {icon:Percent,label:t('resolved'),value:`${stats?.rate||0}%`,color:'text-emerald-600'},
     {icon:MapPin,label:t('hotspots'),value:stats?.hs?.length||0,color:'text-orange-500'},
   ]
 
   if (loading) {
     return (
-      <div className="pb-16 md:pb-0">
-        <TopBar 
-          title="Analytics" 
-          showNotifications={true}
-          showUserMenu={true}
-        >
+      <div className="pb-16 md:pb-0" aria-busy="true" aria-label="Loading analytics">
+        <TopBar title="Analytics" showNotifications={true} showUserMenu={true}>
           <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium border border-blue-200">Official</span>
         </TopBar>
-        <div className="p-4 md:p-6 flex items-center justify-center min-h-[calc(100vh-80px)]">
-          <div className="text-gray-500">Loading analytics...</div>
-        </div>
+        <AdminNavTabs />
+        <main className="p-4 md:p-6 space-y-4 md:space-y-6">
+          {/* Page title */}
+          <div>
+            <Skeleton className="h-7 w-40 rounded-lg mb-2" />
+            <Skeleton className="h-3.5 w-56 rounded" />
+          </div>
+          {/* 4 summary stat cards */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <SkeletonStatCard key={i} layout="center" />
+            ))}
+          </div>
+          {/* Chart placeholders — same height as real charts */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+            <div className="bg-white rounded-xl shadow-sm p-4 md:p-5">
+              <Skeleton className="h-4 w-40 rounded mb-4" />
+              <Skeleton className="h-48 md:h-56 w-full rounded-lg" />
+            </div>
+            <div className="bg-white rounded-xl shadow-sm p-4 md:p-5">
+              <Skeleton className="h-4 w-36 rounded mb-4" />
+              <Skeleton className="h-48 md:h-56 w-full rounded-lg" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+            <div className="bg-white rounded-xl shadow-sm p-4 md:p-5">
+              <Skeleton className="h-4 w-32 rounded mb-4" />
+              <Skeleton className="h-48 md:h-56 w-full rounded-lg" />
+            </div>
+            <div className="bg-white rounded-xl shadow-sm p-4 md:p-5">
+              <Skeleton className="h-4 w-28 rounded mb-4" />
+              <div className="space-y-3">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="flex items-center justify-between">
+                    <Skeleton className="h-3.5 w-28 rounded" />
+                    <Skeleton className="h-3.5 w-12 rounded" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </main>
         <AdminMobileBottomNav />
       </div>
     )
@@ -143,6 +176,12 @@ export default function Analytics() {
           <h2 className="text-xl md:text-2xl font-bold text-gray-900">{t('analytics')}</h2>
           <p className="text-sm text-gray-500 mt-1">{t('trends')}</p>
         </div>
+
+        {error && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            Hindi ma-load ang analytics data: {error.message || 'Unknown error'}. Subukang i-refresh ang page.
+          </div>
+        )}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
           {summaryStats.map((s,i) => (

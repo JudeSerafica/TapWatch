@@ -11,6 +11,7 @@
  *  - Only the sanitised session tokens are returned (no raw user data).
  */
 
+import { withEnvelope } from '../_lib/envelope.js'
 import { createClient } from '@supabase/supabase-js'
 
 // In-memory brute-force guard
@@ -25,7 +26,7 @@ function normalizePH(raw) {
   return null
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -110,3 +111,5 @@ export default async function handler(req, res) {
     },
   })
 }
+
+export default withEnvelope(handler)

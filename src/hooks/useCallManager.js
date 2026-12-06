@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { supabase } from '../lib/supabase'
+import { supabase, uniqueChannelName } from '../lib/supabase'
 import { webrtcService, initiatePhoneCall } from '../lib/webrtcService'
 import { useAuth } from '../context/useAuth'
 
@@ -25,7 +25,7 @@ export function useCallManager() {
     console.log('📡 Listening for incoming calls...')
 
     const callsChannel = supabase
-      .channel('incoming-calls')
+      .channel(uniqueChannelName('incoming-calls'))
       .on('postgres_changes',
         {
           event: 'INSERT',
@@ -39,11 +39,12 @@ export function useCallManager() {
 
           if (call.status === 'ringing') {
             // Fetch caller details
-            const { data: callerData } = await supabase
-              .from('profiles')
-              .select('full_name, phone')
-              .eq('id', call.caller_id)
-              .single()
+            // Name from the directory; phone only resolves for admins (RLS)
+            const [{ data: callerDir }, { data: callerPrivate }] = await Promise.all([
+              supabase.from('profile_directory').select('full_name').eq('id', call.caller_id).maybeSingle(),
+              supabase.from('profiles').select('phone').eq('id', call.caller_id).maybeSingle(),
+            ])
+            const callerData = { full_name: callerDir?.full_name, phone: callerPrivate?.phone }
 
             setIncomingCall({
               id: call.id,
@@ -75,7 +76,7 @@ export function useCallManager() {
     if (!activeCall?.id) return
 
     const callStatusChannel = supabase
-      .channel(`call-status:${activeCall.id}-${Date.now()}`)
+      .channel(uniqueChannelName(`call-status:${activeCall.id}`))
       .on('postgres_changes',
         {
           event: 'UPDATE',
@@ -324,6 +325,14 @@ export function useCallManager() {
         .limit(limit)
 
       if (error) throw error
+
+      // Embedded profile is null when RLS hides it; fill the name from the directory
+      const missing = [...new Set((data || []).filter(c => !c.other_user && c.other_user_id).map(c => c.other_user_id))]
+      if (missing.length) {
+        const { data: people } = await supabase.from('profile_directory').select('id, full_name').in('id', missing)
+        const byId = Object.fromEntries((people || []).map(p => [p.id, p]))
+        for (const c of data) if (!c.other_user && byId[c.other_user_id]) c.other_user = { full_name: byId[c.other_user_id].full_name, phone: null }
+      }
       return data
     } catch (err) {
       console.error('❌ Failed to fetch call history:', err)

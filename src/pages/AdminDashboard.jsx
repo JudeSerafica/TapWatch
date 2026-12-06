@@ -7,11 +7,14 @@ import 'leaflet/dist/leaflet.css'
 import { useTranslation } from '../lib/i18n'
 import AdminNavTabs from '../components/AdminNavTabs'
 import AdminMobileBottomNav from '../components/AdminMobileBottomNav'
+import { SkeletonDashboard } from '../components/ui/skeleton'
+import { useIncidents } from '../hooks/useIncidents'
+import { useIncidentStats, useHotspots } from '../hooks/useAdminData'
+import { useNewIncidentAlarm } from '../hooks/useIncidents'
 import StatusBadge from '../components/StatusBadge'
 import IncidentIcon from '../components/IncidentIcon'
 import TopBar from '../components/TopBar'
 import MediaPreview from '../components/MediaPreview'
-import { getIncidents, getIncidentStats, getHotspots, subscribeToIncidents } from '../lib/database'
 import { supabase } from '../lib/supabase'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { playSOSAlarm, playReportAlarm } from '../lib/alarmService'
@@ -312,22 +315,46 @@ function IncidentMapModal({ incident, onClose }) {
 }
 
 export default function AdminDashboard() {
-  console.log('AdminDashboard: Component starting to render')
-  
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const [incidents, setIncidents] = useState([])
-  const [typeStats, setTypeStats] = useState([])
-  const [hotspots, setHotspots] = useState([])
+
+  // ── TanStack Query: cached data — shows immediately on return visits ─────
+  const { data: allIncidents = [], isLoading: incLoading } = useIncidents()
+  const { data: statsData } = useIncidentStats('7d')
+  const { data: hotspotsData } = useHotspots()
+
+  const loading = incLoading
+
+  // Derive display data from cached queries
+  const incidents = allIncidents.slice(0, 4)
+  const typeStats = statsData?.byType
+    ? Object.entries(statsData.byType).map(([type, count]) => ({ type, count }))
+    : []
+  const hotspots = hotspotsData
+    ? Object.entries(hotspotsData)
+        .sort((a, b) => b[1].count - a[1].count)
+        .slice(0, 3)
+        .map(([location, data]) => ({ location, count: data.count }))
+    : []
+
   const [selectedMedia, setSelectedMedia] = useState(null)
   const [mediaPreviewOpen, setMediaPreviewOpen] = useState(false)
   const [selectedIncident, setSelectedIncident] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [sosAlerts, setSOSAlerts] = useState([])
   const [showSOSBanner, setShowSOSBanner] = useState(false)
   const audioRef = useRef(null)
 
-  console.log('AdminDashboard: State initialized')
+  // Derive SOS alerts from cached incidents (computed, not stored in state:
+  // `allIncidents` is a fresh [] each render while loading, so an effect that
+  // set state from it re-rendered forever)
+  const sosAlerts = allIncidents.filter(
+    (inc) => inc.is_sos && inc.status === 'pending'
+  )
+  const sosIdsKey = sosAlerts.map((a) => a.id).join(',')
+
+  // Re-show the banner whenever the set of active SOS alerts changes
+  useEffect(() => {
+    if (sosIdsKey) setShowSOSBanner(true)
+  }, [sosIdsKey])
 
   // Calling System Integration
   const [showCallOptions, setShowCallOptions] = useState(false)
@@ -344,115 +371,27 @@ export default function AdminDashboard() {
     endCall
   } = useCallManager()
 
-  useEffect(() => {
-    const loaddata = async () => {
-      try {
-        console.log('AdminDashboard: Starting to load data...')
-        
-        // Parallel data fetching for faster loading
-        const [incidentsResult, statsResult, hotspotsResult] = await Promise.all([
-          getIncidents(),
-          getIncidentStats('7d'),
-          getHotspots()
-        ])
-        
-        console.log('AdminDashboard: Data loaded:', {
-          incidents: incidentsResult.data?.length || 0,
-          stats: statsResult.data ? 'loaded' : 'empty',
-          hotspots: hotspotsResult.data ? 'loaded' : 'empty'
+  // ── Alarm side-effects: only fire for genuinely NEW realtime incidents ──────
+  // useNewIncidentAlarm uses a module-level seen-set so navigating away and
+  // back does NOT re-trigger alarms for incidents that already existed.
+  useNewIncidentAlarm(allIncidents, (inc) => {
+    if (inc.is_sos && inc.status === 'pending') {
+      playSOSSound()
+      if (Notification.permission === 'granted') {
+        new Notification('🚨 EMERGENCY SOS ALERT', {
+          body: `${inc.reporter_name || 'Someone'} needs immediate help at ${inc.location}`,
+          icon: '/Tapinac.logo.jpg',
+          requireInteraction: true,
+          tag: 'sos-emergency',
+          vibrate: [200, 100, 200, 100, 200],
         })
-        
-        if (incidentsResult.data) {
-          setIncidents(incidentsResult.data.slice(0, 4))
-          
-          // Check for active SOS alerts
-          const activeSOS = incidentsResult.data.filter(
-            inc => inc.is_sos && inc.status === 'pending'
-          )
-          setSOSAlerts(activeSOS)
-          if (activeSOS.length > 0) {
-            setShowSOSBanner(true)
-          }
-        }
-        
-        if (statsResult.data && statsResult.data.byType) {
-          setTypeStats(Object.entries(statsResult.data.byType).map(([type, count]) => ({ type, count })))
-        }
-        
-        if (hotspotsResult.data) {
-          setHotspots(Object.entries(hotspotsResult.data)
-            .sort((a, b) => b[1].count - a[1].count)
-            .slice(0, 3)
-            .map(([location, data]) => ({ location, count: data.count })))
-        }
-        
-        console.log('AdminDashboard: Finished loading data')
-        setLoading(false)
-      } catch (error) {
-        console.error('AdminDashboard: Error loading data:', error)
-        setLoading(false)
       }
+      setTimeout(() => setSelectedIncident(inc), 1000)
+      sendSMSNotification(inc)
+    } else {
+      playReportAlarm()
     }
-    
-    loaddata()
-    
-    const subscription = subscribeToIncidents((payload) => {
-      if (payload.eventType === 'INSERT') {
-        setIncidents(prev => [payload.new, ...prev].slice(0, 4))
-        
-        // Check if new incident is SOS
-        if (payload.new.is_sos && payload.new.status === 'pending') {
-          setSOSAlerts(prev => [payload.new, ...prev])
-          setShowSOSBanner(true)
-          
-          // 🚨 Play SOS alarm sound (urgent emergency alert)
-          playSOSSound()
-        } else {
-          // 🔔 Play regular report alarm for non-SOS incidents
-          playReportAlarm()
-        }
-        
-        // Continue with existing SOS-specific logic
-        if (payload.new.is_sos && payload.new.status === 'pending') {
-          
-          // Show browser notification
-          if (Notification.permission === 'granted') {
-            new Notification('🚨 EMERGENCY SOS ALERT', {
-              body: `${payload.new.reporter_name || 'Someone'} needs immediate help at ${payload.new.location}`,
-              icon: '/Tapinac.logo.jpg',
-              requireInteraction: true,
-              tag: 'sos-emergency',
-              vibrate: [200, 100, 200, 100, 200]
-            })
-          }
-          
-          // Auto-open modal after 1 second
-          setTimeout(() => {
-            setSelectedIncident(payload.new)
-          }, 1000)
-          
-          // Send SMS notification (simulated)
-          sendSMSNotification(payload.new)
-        }
-      } else if (payload.eventType === 'UPDATE') {
-        setIncidents(prev => prev.map(i => i.id === payload.new.id ? payload.new : i))
-        // Update selected incident if it's the one being updated
-        setSelectedIncident(prev => prev?.id === payload.new.id ? payload.new : prev)
-        
-        // Remove from SOS alerts if status changed
-        if (payload.new.is_sos && payload.new.status !== 'pending') {
-          setSOSAlerts(prev => prev.filter(sos => sos.id !== payload.new.id))
-        }
-      } else if (payload.eventType === 'DELETE') {
-        setIncidents(prev => prev.filter(i => i.id !== payload.old.id))
-        // Close modal if the deleted incident is currently selected
-        setSelectedIncident(prev => prev?.id === payload.old.id ? null : prev)
-        setSOSAlerts(prev => prev.filter(sos => sos.id !== payload.old.id))
-      }
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
+  })
 
   // Listen for notification clicks to open incidents
   useEffect(() => {
@@ -586,27 +525,18 @@ export default function AdminDashboard() {
   console.log('AdminDashboard: About to render, loading:', loading)
 
   if (loading) {
-  console.log('AdminDashboard: Rendering loading state')
-  return (
-    <div className="pb-16 md:pb-0">
-      <TopBar
-        title="Officials Dashboard"
-        showNotifications={true}
-        showUserMenu={true}
-      >
-        <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium border border-blue-200">
-          Official
-        </span>
-      </TopBar>
-
-      <div className="p-4 md:p-6 flex items-center justify-center min-h-[calc(100vh-80px)]">
-        <div className="text-gray-500">Loading dashboard...</div>
+    console.log('AdminDashboard: Rendering loading state')
+    return (
+      <div className="pb-16 md:pb-0" aria-busy="true" aria-label="Loading dashboard">
+        <TopBar title="Officials Dashboard" showNotifications={true} showUserMenu={true}>
+          <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium border border-blue-200">Official</span>
+        </TopBar>
+        <AdminNavTabs />
+        <SkeletonDashboard />
+        <AdminMobileBottomNav />
       </div>
-
-      <AdminMobileBottomNav />
-    </div>
-  )
-}
+    )
+  }
 
   console.log('AdminDashboard: Rendering main content')
 
@@ -652,15 +582,6 @@ export default function AdminDashboard() {
                               </p>
                             </div>
                             <div className="flex items-center gap-2 flex-shrink-0">
-                              {alert.reporter_contact && (
-                                <button
-                                  onClick={() => handleCallReporter(alert)}
-                                  className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold text-sm transition flex items-center gap-2"
-                                >
-                                  <Phone size={16} />
-                                  Call Now
-                                </button>
-                              )}
                               <button
                                 onClick={() => viewSOSAlert(alert)}
                                 className="px-4 py-2 bg-white hover:bg-gray-100 text-red-600 rounded-lg font-semibold text-sm transition"

@@ -22,18 +22,8 @@ export default function ForgotPassword() {
 
     const trimmedEmail = email.trim().toLowerCase()
 
-    const { data: profileRow } = await supabase
-      .from('profiles')
-      .select('id, role')
-      .eq('email', trimmedEmail)
-      .maybeSingle()
-
-    if (!profileRow) {
-      setSubmitting(false)
-      setSent(true)
-      return
-    }
-
+    // Always request the reset: Supabase only emails registered addresses and
+    // the UI shows the same "sent" screen either way (no account enumeration).
     const appUrl = import.meta.env.VITE_APP_URL || window.location.origin
     const redirectTo = `${appUrl}/reset-password`
 

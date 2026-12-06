@@ -295,7 +295,7 @@ export const getReputationLeaderboard = async (limit = 10) => {
     if (reputations && reputations.length > 0) {
       const userIds = reputations.map(r => r.user_id)
       const { data: profiles } = await supabase
-        .from('profiles')
+        .from('profile_directory')
         .select('id, full_name, purok')
         .in('id', userIds)
 
@@ -402,10 +402,17 @@ export const checkTrustedStatus = async (userId) => {
   return { qualifies, qualifications }
 }
 
-// Upload verification documents to Supabase Storage
+// Upload a verification document (ID photo / selfie) to the PRIVATE
+// verification-documents bucket. Returns the storage path, not a URL: the
+// bucket has no public access, so files are only viewable through short-lived
+// signed URLs (getVerificationDocumentUrl, admin or the owner only).
 export const uploadVerificationDocument = async (userId, file, type = 'id') => {
   try {
-    const fileExt = file.name.split('.').pop()
+    if (!file?.type?.startsWith('image/')) {
+      throw new Error('Only image files can be uploaded.')
+    }
+
+    const fileExt = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')
     const fileName = `${type}_${Date.now()}.${fileExt}`
     const filePath = `${userId}/${fileName}`
 
@@ -413,6 +420,7 @@ export const uploadVerificationDocument = async (userId, file, type = 'id') => {
       .from('verification-documents')
       .upload(filePath, file, {
         cacheControl: '3600',
+        contentType: file.type,
         upsert: false
       })
 
@@ -421,21 +429,19 @@ export const uploadVerificationDocument = async (userId, file, type = 'id') => {
       throw uploadError
     }
 
-    const { data: urlData } = supabase.storage
-      .from('verification-documents')
-      .getPublicUrl(filePath)
-
-    return { url: urlData.publicUrl, error: null }
+    return { path: filePath, error: null }
   } catch (err) {
     console.error('Upload document error:', err)
-    return { url: null, error: err }
+    return { path: null, error: err }
   }
 }
 
 // Get signed URL for viewing private verification documents (admin only)
 export const getVerificationDocumentUrl = async (filePath) => {
   try {
-    // Extract the path after the bucket name
+    // Accepts a storage path ("<userId>/id_123.jpg") or, for records saved
+    // before 2026-12-02, an old public URL — keep only the path after the
+    // bucket name either way.
     const pathParts = filePath.split('verification-documents/')
     const actualPath = pathParts[pathParts.length - 1]
 
