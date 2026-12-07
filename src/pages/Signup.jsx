@@ -40,6 +40,30 @@ const friendlyError = (err) => {
   return 'Something went wrong. Please try again.'
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   SIGNUP SUCCESS OVERLAY
+   Shown after the OTP (phone or email) is verified, on top of whatever
+   step is on screen. `fullscreen` covers the viewport (mobile); otherwise it
+   fills the nearest positioned parent (the desktop card).
+   ═══════════════════════════════════════════════════════════════════════ */
+const SUCCESS_OVERLAY_CSS = `@keyframes popIn{0%{transform:scale(0);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}@keyframes fadeUp{0%{opacity:0;transform:translateY(20px)}100%{opacity:1;transform:translateY(0)}}@keyframes spin{to{transform:rotate(360deg)}}.success-circle{width:100px;height:100px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;animation:popIn .6s cubic-bezier(.175,.885,.32,1.275) forwards;box-shadow:0 10px 40px rgba(37,99,235,.3)}.success-check{color:white;font-size:52px;line-height:1;font-weight:bold}.success-title{animation:fadeUp .5s ease .3s both;font-size:28px;font-weight:700;color:#1f2937;margin-top:24px;text-align:center}.success-sub{animation:fadeUp .5s ease .5s both;font-size:15px;color:#9ca3af;text-align:center;margin-top:12px;line-height:1.5}.success-loader{width:28px;height:28px;border:3px solid #dbeafe;border-top-color:#2563eb;border-radius:50%;animation:spin .8s linear infinite,fadeUp .5s ease .7s both;opacity:0;margin-top:40px}`
+
+function SignupSuccessOverlay({ fullscreen = false }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`${fullscreen ? 'fixed' : 'absolute rounded-lg'} inset-0 bg-gradient-to-b from-blue-50 to-white flex flex-col items-center justify-center z-50 p-8`}
+    >
+      <style>{SUCCESS_OVERLAY_CSS}</style>
+      <div className="success-circle"><span className="success-check">✓</span></div>
+      <h2 className="success-title">Sign up successful!</h2>
+      <p className="success-sub">Welcome aboard!<br />Redirecting...</p>
+      <div className="success-loader" />
+    </div>
+  )
+}
+
 function isMobileScreen() {
   return window.innerWidth < 1024
 }
@@ -258,6 +282,9 @@ function MobileSignup({ navigate, formState }) {
 
   return (
     <div className="flex flex-col min-h-screen bg-white">
+      {/* Success overlay: covers every step (form, phone OTP, email OTP) */}
+      {signupSuccess && <SignupSuccessOverlay fullscreen />}
+
       {/* Back button */}
       <div className="px-6 pt-12 pb-4">
         <button
@@ -317,17 +344,6 @@ function MobileSignup({ navigate, formState }) {
             {error && (
               <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-100 text-red-700 text-sm">
                 {error}
-              </div>
-            )}
-
-            {/* ── SUCCESS OVERLAY ── */}
-            {signupSuccess && (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <div className="w-20 h-20 rounded-full bg-blue-600 flex items-center justify-center mb-5 shadow-lg shadow-blue-200">
-                  <span className="text-white text-4xl font-bold">✓</span>
-                </div>
-                <h2 className="text-2xl font-extrabold text-gray-900 mb-2">Account Created!</h2>
-                <p className="text-gray-500 text-sm">Welcome aboard! Redirecting...</p>
               </div>
             )}
 
@@ -742,17 +758,6 @@ function DesktopSignup({ navigate, formState }) {
                     <button onClick={() => navigate('/login')} className="text-blue-700 font-medium hover:text-blue-800">Log in</button>
                   </p>
                 )}
-
-                {/* Desktop success animation (UNCHANGED) */}
-                {signupSuccess && (
-                  <div className="absolute inset-0 bg-gradient-to-b from-blue-50 to-white rounded-lg flex flex-col items-center justify-center z-50 p-8">
-                    <style>{`@keyframes popIn{0%{transform:scale(0);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}@keyframes fadeUp{0%{opacity:0;transform:translateY(20px)}100%{opacity:1;transform:translateY(0)}}@keyframes spin{to{transform:rotate(360deg)}}.success-circle{width:100px;height:100px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;animation:popIn .6s cubic-bezier(.175,.885,.32,1.275) forwards;box-shadow:0 10px 40px rgba(37,99,235,.3)}.success-check{color:white;font-size:52px;line-height:1;font-weight:bold}.success-title{animation:fadeUp .5s ease .3s both;font-size:32px;font-weight:700;color:#1f2937;margin-top:24px;text-align:center}.success-sub{animation:fadeUp .5s ease .5s both;font-size:15px;color:#9ca3af;text-align:center;margin-top:12px;line-height:1.5}.success-loader{width:28px;height:28px;border:3px solid #dbeafe;border-top-color:#2563eb;border-radius:50%;animation:spin .8s linear infinite,fadeUp .5s ease .7s both;opacity:0;margin-top:40px}`}</style>
-                    <div className="success-circle"><span className="success-check">✓</span></div>
-                    <h2 className="success-title">Sign up successful!</h2>
-                    <p className="success-sub">Welcome aboard!<br />Redirecting...</p>
-                    <div className="success-loader" />
-                  </div>
-                )}
               </>
             ) : (
               /* ── Email OTP step (UNCHANGED) ── */
@@ -791,6 +796,9 @@ function DesktopSignup({ navigate, formState }) {
               </>
             )}
           </div>
+
+          {/* Success overlay: covers every step (form, phone OTP, email OTP) */}
+          {signupSuccess && <SignupSuccessOverlay />}
         </div>
         <button onClick={() => navigate('/')} className="text-sm text-white hover:text-white/80 mt-6 mx-auto block">
           ← Back to home
