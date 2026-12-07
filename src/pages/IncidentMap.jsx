@@ -10,6 +10,7 @@ import {
 } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import SatelliteTileLayer from '../components/SatelliteTileLayer'
+import IncidentZone from '../components/IncidentZone'
 import { ChevronDown } from 'lucide-react'
 import L from 'leaflet'
 import { useTranslation } from '../lib/i18n'
@@ -342,6 +343,8 @@ export default function IncidentMap() {
               <MapBoundsHandler />
 
               {/* Fly to + highlight the incident from "View on Map" */}
+              {/* Red zone: area covered by this incident */}
+              {focusedIncident && (<IncidentZone latitude={focusedIncident.latitude} longitude={focusedIncident.longitude} />)}
               <FocusOnIncident incident={focusedIncident} markerRef={focusedMarkerRef} />
 
               {/* INCIDENT MARKERS */}

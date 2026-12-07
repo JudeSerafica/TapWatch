@@ -23,6 +23,7 @@ import {
 } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import SatelliteTileLayer from '../components/SatelliteTileLayer'
+import IncidentZone from '../components/IncidentZone'
 import L from 'leaflet'
 import * as ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
@@ -102,7 +103,7 @@ function createIncidentIcon(type, isFocused = true) {
         display:flex;
         align-items:center;
         justify-content:center;
-        ${isFocused ? 'animation: pulse 2s infinite;' : ''}
+        ${isFocused ? 'transform-origin: 50% 66.67%; animation: incident-pin-pulse 2s infinite;' : ''}
       ">
         <svg width="${size}" height="${height}" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 0C7.58 0 4 3.58 4 8C4 14 12 24 12 24C12 24 20 14 20 8C20 3.58 16.42 0 12 0Z" fill="${color}" stroke="white" stroke-width="1.5"/>
@@ -110,15 +111,15 @@ function createIncidentIcon(type, isFocused = true) {
         </svg>
       </div>
       <style>
-        @keyframes pulse {
+        @keyframes incident-pin-pulse {
           0%, 100% { transform: scale(1); }
           50% { transform: scale(1.1); }
         }
       </style>
     `,
     iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height],
+    iconAnchor: [size / 2, Math.round(height * (24 / 36))], // pin tip, not the empty space below it
+    popupAnchor: [0, -Math.round(height * (24 / 36))],
   })
 }
 
@@ -1703,6 +1704,8 @@ export default function AllReports() {
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={TILE_NATIVE_MAX_ZOOM} maxZoom={MAP_MAX_ZOOM} />
               )}
               <MapBoundsHandler />
+              {/* Red zone: area covered by this incident */}
+              <IncidentZone latitude={selectedIncident.latitude} longitude={selectedIncident.longitude} />
               <FlyToIncidentModal incident={selectedIncident} />
               <Marker
                 position={[selectedIncident.latitude, selectedIncident.longitude]}

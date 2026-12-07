@@ -4,6 +4,7 @@ import { AlertTriangle, Activity, Clock, Zap, CheckCircle, ChevronRight, Image a
 import { MapContainer, TileLayer, Marker, Popup, useMap, GeoJSON } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import SatelliteTileLayer from '../components/SatelliteTileLayer'
+import IncidentZone from '../components/IncidentZone'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useTranslation } from '../lib/i18n'
@@ -60,7 +61,8 @@ function createIcon(type) {
         display:flex;
         align-items:center;
         justify-content:center;
-        animation:pulse 2s infinite;
+        transform-origin:50% 66.67%;
+        animation:incident-pin-pulse 2s infinite;
       ">
         <svg width="36" height="45" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 0C7.58 0 4 3.58 4 8C4 14 12 24 12 24C12 24 20 14 20 8C20 3.58 16.42 0 12 0Z" fill="${color}" stroke="white" stroke-width="1.5"/>
@@ -68,15 +70,15 @@ function createIcon(type) {
         </svg>
       </div>
       <style>
-        @keyframes pulse{
+        @keyframes incident-pin-pulse{
           0%,100%{transform:scale(1)}
           50%{transform:scale(1.1)}
         }
       </style>
     `,
     iconSize: [36, 45],
-    iconAnchor: [18, 45],
-    popupAnchor: [0, -45],
+    iconAnchor: [18, 30], // pin tip: 24/36 of the 45px-tall SVG
+    popupAnchor: [0, -30],
   })
 }
 
@@ -218,7 +220,7 @@ function IncidentMapModal({ incident, onClose }) {
             </div>
             <p className="text-xs opacity-80 flex items-center gap-1">
               {incident.location || 'Unknown location'}
-              <span className="mx-1">�</span>
+              <span className="mx-1">·</span>
               <Clock size={9} />
               {formattedDate}
             </p>
@@ -254,6 +256,8 @@ function IncidentMapModal({ incident, onClose }) {
                 />
               )}
               <MapBoundsHandler />
+              {/* Red zone: area covered by this incident */}
+              <IncidentZone latitude={incident.latitude} longitude={incident.longitude} />
               <FlyToIncident incident={incident} />
               <Marker
                 position={[Number(incident.latitude), Number(incident.longitude)]}

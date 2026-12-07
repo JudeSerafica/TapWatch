@@ -51,8 +51,8 @@ function createIcon(type) {
       </div>
     `,
     iconSize: [28, 35],
-    iconAnchor: [14, 35],
-    popupAnchor: [0, -35],
+    iconAnchor: [14, 23], // pin tip: 24/36 of the 35px-tall SVG
+    popupAnchor: [0, -23],
   })
 }
 

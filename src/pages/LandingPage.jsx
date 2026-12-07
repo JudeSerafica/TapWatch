@@ -414,8 +414,8 @@ function createLandingIcon(type) {
       </svg>
     </div>`,
     iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height],
+    iconAnchor: [size / 2, Math.round(height * (24 / 36))], // pin tip, not the empty space below it
+    popupAnchor: [0, -Math.round(height * (24 / 36))],
   })
 }
 

@@ -39,7 +39,8 @@ function createSOSIcon() {
         display:flex;
         align-items:center;
         justify-content:center;
-        animation: pulse 2s infinite;
+        transform-origin: 50% 66.67%;
+        animation: sos-pin-pulse 2s infinite;
       ">
         <svg width="${size}" height="${height}" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 0C7.58 0 4 3.58 4 8C4 14 12 24 12 24C12 24 20 14 20 8C20 3.58 16.42 0 12 0Z" fill="${color}" stroke="white" stroke-width="1.5"/>
@@ -47,15 +48,16 @@ function createSOSIcon() {
         </svg>
       </div>
       <style>
-        @keyframes pulse {
+        @keyframes sos-pin-pulse {
           0%, 100% { transform: scale(1); }
           50% { transform: scale(1.1); }
         }
       </style>
     `,
     iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height],
+    // Anchor at the pin's tip (24/36 of the SVG height); the pulse scales around it too
+    iconAnchor: [size / 2, Math.round(height * (24 / 36))],
+    popupAnchor: [0, -Math.round(height * (24 / 36))],
   })
 }
 

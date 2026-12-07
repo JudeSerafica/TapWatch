@@ -169,3 +169,18 @@ textarea {
   .focus-pin__marker { animation: none; }
   .focus-pin__ripple { animation: none; opacity: 0.25; transform: scale(2.5); }
 }
+
+/* ── Incident red zone (IncidentZone.jsx) ───────────────────────────────
+   Pulses the outline of the red circle drawn around a report's pin. */
+.incident-zone--pulse {
+  animation: incident-zone-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes incident-zone-pulse {
+  0%, 100% { stroke-opacity: 0.9; stroke-width: 3px; }
+  50%      { stroke-opacity: 0.2; stroke-width: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .incident-zone--pulse { animation: none; }
+}
