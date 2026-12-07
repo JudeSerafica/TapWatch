@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MapContainer, TileLayer, GeoJSON, useMapEvents, Marker, useMap } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM } from '../lib/mapZoom'
+import SatelliteTileLayer from '../components/SatelliteTileLayer'
 import {
   FiAlertTriangle,
   FiMapPin,
@@ -1316,11 +1317,7 @@ const uploadMedia = async () => {
       <div style={{ height: '560px', position: 'relative' }} className="report-map-container">
         <MapContainer center={[14.835, 120.283]} zoom={16} style={{ height: '100%', width: '100%', zIndex: 1 }}>
           {reportMapSatellite ? (
-            <TileLayer
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
-              maxZoom={MAP_MAX_ZOOM}
-            />
+            <SatelliteTileLayer />
           ) : (
             <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={TILE_NATIVE_MAX_ZOOM} maxZoom={MAP_MAX_ZOOM} />
           )}

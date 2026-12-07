@@ -7,8 +7,14 @@
  * (the map gets a little softer, but the pin stays sharp).
  */
 
-/** Highest zoom the tile servers actually provide. */
+/** Highest zoom the free tile servers (OSM street, Esri satellite) actually provide. */
 export const TILE_NATIVE_MAX_ZOOM = 19
+
+/**
+ * Highest map zoom with real Mapbox satellite detail over Olongapo
+ * (512px tiles, zoomOffset -1, so this fetches zoom-19 @2x imagery).
+ */
+export const MAPBOX_NATIVE_MAX_ZOOM = 20
 
 /**
  * Highest zoom users can reach with the + button / scroll / pinch.

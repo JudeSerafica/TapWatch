@@ -9,6 +9,7 @@ import {
   useMap
 } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
+import SatelliteTileLayer from '../components/SatelliteTileLayer'
 import { ChevronDown } from 'lucide-react'
 import L from 'leaflet'
 import { useTranslation } from '../lib/i18n'
@@ -36,37 +37,63 @@ const typeColors = {
   disturbance: '#eab308',
 }
 
-function createIcon(type, isFocused = false) {
+const pinSvg = (color, width, height) => `
+  <svg width="${width}" height="${height}" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 0C7.58 0 4 3.58 4 8C4 14 12 24 12 24C12 24 20 14 20 8C20 3.58 16.42 0 12 0Z" fill="${color}" stroke="white" stroke-width="1.5"/>
+    <circle cx="12" cy="8" r="3" fill="white"/>
+  </svg>`
+
+// Icons are cached per type: a new icon object on every render would make
+// Leaflet rebuild the marker and restart the focused pin's animation.
+const iconCache = new Map()
+const cachedIcon = (key, build) => {
+  if (!iconCache.has(key)) iconCache.set(key, build())
+  return iconCache.get(key)
+}
+
+function createIcon(type) {
+  return cachedIcon(`pin:${type}`, () => buildIcon(type))
+}
+
+function createFocusedIcon(type) {
+  return cachedIcon(`focus:${type}`, () => buildFocusedIcon(type))
+}
+
+function buildIcon(type) {
   const color = typeColors[type] || '#6b7280'
-  const size = isFocused ? 36 : 28
-  const height = isFocused ? 45 : 35
+  const width = 28
+  const height = 35
+
+  return L.divIcon({
+    className: 'custom-marker',
+    html: `<div style="width:${width}px;height:${height}px;display:flex;align-items:center;justify-content:center;">${pinSvg(color, width, height)}</div>`,
+    iconSize: [width, height],
+    // Anchor at the pin's tip (2/3 down the SVG), not the empty space below it
+    iconAnchor: [width / 2, Math.round(height * (24 / 36))],
+    popupAnchor: [0, -Math.round(height * (24 / 36))],
+  })
+}
+
+// Bigger pin for the incident opened via "View on Map": drops in, bobs,
+// and ripples rings from the exact spot (styles: .focus-pin in index.css).
+// The SVG tip sits at 2/3 of its height, so the icon is anchored there.
+function buildFocusedIcon(type) {
+  const color = typeColors[type] || '#6b7280'
+  const width = 44
+  const height = 66
+  const tipY = Math.round(height * (24 / 36))
 
   return L.divIcon({
     className: 'custom-marker',
     html: `
-      <div style="
-        width:${size}px;
-        height:${height}px;
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        ${isFocused ? 'animation: pulse 2s infinite;' : ''}
-      ">
-        <svg width="${size}" height="${height}" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 0C7.58 0 4 3.58 4 8C4 14 12 24 12 24C12 24 20 14 20 8C20 3.58 16.42 0 12 0Z" fill="${color}" stroke="white" stroke-width="1.5"/>
-          <circle cx="12" cy="8" r="3" fill="white"/>
-        </svg>
-      </div>
-      <style>
-        @keyframes pulse {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.1); }
-        }
-      </style>
-    `,
-    iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height],
+      <div class="focus-pin" style="--pin-color:${color};height:${tipY}px;">
+        <span class="focus-pin__ripple"></span>
+        <span class="focus-pin__ripple focus-pin__ripple--late"></span>
+        <div class="focus-pin__marker">${pinSvg(color, width, height)}</div>
+      </div>`,
+    iconSize: [width, tipY],
+    iconAnchor: [width / 2, tipY],
+    popupAnchor: [0, -tipY],
   })
 }
 
@@ -119,18 +146,29 @@ function MapBoundsHandler() {
   )
 }
 
-// Component to focus on a specific incident
-function FocusOnIncident({ incident }) {
+// Flies to the incident opened via "View on Map", then opens its popup
+function FocusOnIncident({ incident, markerRef }) {
   const map = useMap()
 
+  // Depend on id + coordinates, not the object: realtime refetches create a
+  // new object for the same incident, which must not re-trigger the fly-to.
+  const id = incident?.id
+  const lat = incident?.latitude
+  const lng = incident?.longitude
+
   useEffect(() => {
-    if (incident && incident.latitude && incident.longitude) {
-      // Fly to the incident location
-      map.flyTo([incident.latitude, incident.longitude], INCIDENT_FOCUS_ZOOM, {
-        duration: 1.5,
-      })
+    if (!id || !lat || !lng) return
+
+    const openPopup = () => markerRef.current?.openPopup()
+    map.once('moveend', openPopup)
+    map.flyTo([lat, lng], INCIDENT_FOCUS_ZOOM, {
+      duration: 1.5,
+    })
+
+    return () => {
+      map.off('moveend', openPopup)
     }
-  }, [incident, map])
+  }, [id, lat, lng, map, markerRef])
 
   return null
 }
@@ -146,17 +184,15 @@ export default function IncidentMap() {
   const { data: incidents = [], isLoading: loading } = useIncidents()
   const [typeFilter, setTypeFilter] = useState('All Types')
   const [statusFilter, setStatusFilter] = useState('All Status')
-  const [focusedIncident, setFocusedIncident] = useState(null)
+  const focusedMarkerRef = useRef(null)
   const [sosModalOpen, setSOSModalOpen] = useState(false)
   const [isSatellite, setIsSatellite] = useState(false)
 
-  // Auto-focus the incident from URL param once incidents are loaded
-  useEffect(() => {
-    if (focusIncidentId && incidents.length > 0 && !focusedIncident) {
-      const found = incidents.find((i) => i.id === focusIncidentId)
-      if (found) setFocusedIncident(found)
-    }
-  }, [focusIncidentId, incidents, focusedIncident])
+  // Incident to focus comes straight from ?incident=<id>, so it follows the URL
+  // (e.g. opening a second notification while already on the map)
+  const focusedIncident = focusIncidentId
+    ? incidents.find((i) => i.id === focusIncidentId) || null
+    : null
 
   const filtered = incidents.filter((i) => {
     if (
@@ -297,11 +333,7 @@ export default function IncidentMap() {
               style={{ zIndex: 1 }}
             >
               {isSatellite ? (
-                <TileLayer
-                  url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
-                  maxZoom={MAP_MAX_ZOOM}
-                />
+                <SatelliteTileLayer />
               ) : (
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={TILE_NATIVE_MAX_ZOOM} maxZoom={MAP_MAX_ZOOM} />
               )}
@@ -309,15 +341,21 @@ export default function IncidentMap() {
               {/* ✅ FIXED MAP BOUNDS */}
               <MapBoundsHandler />
 
+              {/* Fly to + highlight the incident from "View on Map" */}
+              <FocusOnIncident incident={focusedIncident} markerRef={focusedMarkerRef} />
+
               {/* INCIDENT MARKERS */}
               {filtered.map((i) => {
                 if (!i.latitude || !i.longitude) return null
+                const isFocused = i.id === focusedIncident?.id
 
                 return (
                   <Marker
                     key={i.id}
+                    ref={isFocused ? focusedMarkerRef : undefined}
                     position={[i.latitude, i.longitude]}
-                    icon={createIcon(i.type)}
+                    icon={isFocused ? createFocusedIcon(i.type) : createIcon(i.type)}
+                    zIndexOffset={isFocused ? 1000 : 0}
                   >
                     <Popup>
                       <div className="space-y-1 min-w-[180px]">

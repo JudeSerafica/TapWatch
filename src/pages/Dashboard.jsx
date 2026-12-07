@@ -16,6 +16,7 @@ import {
   GeoJSON,
 } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
+import SatelliteTileLayer from '../components/SatelliteTileLayer'
 
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -338,12 +339,7 @@ function IncidentMapModal({ incident, onClose }) {
               <ResizeMap />
 
               {isSatellite ? (
-                <TileLayer
-                  url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  attribution="Tiles &copy; Esri"
-                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
-                  maxZoom={MAP_MAX_ZOOM}
-                />
+                <SatelliteTileLayer />
               ) : (
                 <TileLayer
                   attribution='&copy; OpenStreetMap contributors'
@@ -452,6 +448,7 @@ function IncidentMapModal({ incident, onClose }) {
 ───────────────────────────────────────────── */
 
 function CommunityAlertsModal({ isOpen, onClose, incidents }) {
+  const navigate = useNavigate()
   const [filterSeverity, setFilterSeverity] = useState('All')
   const [filterType, setFilterType] = useState('All')
 
@@ -676,8 +673,8 @@ function CommunityAlertsModal({ isOpen, onClose, incidents }) {
                           <button
                             onClick={() => {
                               onClose()
-                              // Navigate to map with this incident
-                              window.location.href = `/resident-map?incident=${incident.id}`
+                              // Open the map focused (and animated) on this incident
+                              navigate(`/resident-map?incident=${incident.id}`)
                             }}
                             className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition"
                           >
@@ -1218,7 +1215,7 @@ export default function Dashboard() {
               ⚡ Quick Actions
             </h3>
 
-            <div className="grid grid-cols-2 gap-3 md:gap-4">
+            <div className="grid grid-cols-3 gap-3 md:gap-4">
 
               <button
                 onClick={() => navigate('/report')}
@@ -1250,7 +1247,7 @@ export default function Dashboard() {
 
               <button
                 onClick={() => setAlertsModalOpen(true)}
-                className="col-span-2 bg-white shadow-sm rounded-xl p-4 md:p-5 text-left hover:shadow-md hover:bg-green-50 transition flex items-center justify-between cursor-pointer"
+                className="bg-white shadow-sm rounded-xl p-4 md:p-5 text-left hover:shadow-md hover:bg-green-50 transition flex items-center justify-between cursor-pointer"
               >
                 <div className="flex flex-col items-start">
                   <div className="text-2xl mb-2">

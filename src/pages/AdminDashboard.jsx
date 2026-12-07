@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { AlertTriangle, Activity, Clock, Zap, CheckCircle, ChevronRight, Image as ImageIcon, Play, X, AlertCircle, Phone } from 'lucide-react'
 import { MapContainer, TileLayer, Marker, Popup, useMap, GeoJSON } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
+import SatelliteTileLayer from '../components/SatelliteTileLayer'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useTranslation } from '../lib/i18n'
@@ -243,12 +244,7 @@ function IncidentMapModal({ incident, onClose }) {
             >
               <ResizeMap />
               {isSatellite ? (
-                <TileLayer
-                  url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  attribution="Tiles &copy; Esri"
-                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
-                  maxZoom={MAP_MAX_ZOOM}
-                />
+                <SatelliteTileLayer />
               ) : (
                 <TileLayer
                   attribution='&copy; OpenStreetMap contributors'
