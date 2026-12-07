@@ -7,6 +7,7 @@ import {
   Popup,
   useMap
 } from 'react-leaflet'
+import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM } from '../lib/mapZoom'
 import { ChevronDown } from 'lucide-react'
 import L from 'leaflet'
 
@@ -244,10 +245,11 @@ export default function AdminMap() {
               {isSatellite ? (
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  maxZoom={19}
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               ) : (
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={TILE_NATIVE_MAX_ZOOM} maxZoom={MAP_MAX_ZOOM} />
               )}
 
               {/* ✅ FIXED MAP BOUNDS */}

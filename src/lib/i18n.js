@@ -74,7 +74,6 @@ const translations = {
     myReports: 'My Reports',
     recentIncidents: 'Recent Incidents',
     communityAlerts: 'Community Alerts',
-    emergencyContacts: 'Emergency Contacts',
     viewAll: 'View All',
     
     // Admin
@@ -268,7 +267,6 @@ const translations = {
     myReports: 'Aking mga Ulat',
     recentIncidents: 'Kamakailang Insidente',
     communityAlerts: 'Community Alerts',
-    emergencyContacts: 'Emergency Contacts',
     viewAll: 'Tingnan Lahat',
     
     // Admin

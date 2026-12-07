@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Clock, X, AlertCircle, Shield, Phone, Mail, User, Save, MapPin, CheckCircle } from 'lucide-react'
+import { Clock, X, AlertCircle, Shield, User, Save, MapPin, CheckCircle } from 'lucide-react'
 import { FaClipboardList, FaRegCheckCircle } from 'react-icons/fa'
 import { FaPersonRunning } from 'react-icons/fa6'
 import { MdPendingActions } from 'react-icons/md'
@@ -15,6 +15,7 @@ import {
   useMap,
   GeoJSON,
 } from 'react-leaflet'
+import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -29,7 +30,6 @@ import SOSPanicModal from '../components/SOSPanicModal'
 import { useAuth } from '../context/useAuth'
 import { useSidebar } from '../context/SidebarContext'
 import { getIncidents, subscribeToIncidents } from '../lib/database'
-import { supabase } from '../lib/supabase'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { useIncidents } from '../hooks/useIncidents'
 
@@ -40,7 +40,6 @@ import {
 } from 'react-icons/fa'
 
 import { MdWavingHand } from 'react-icons/md'
-import { BsFillTelephoneFill } from 'react-icons/bs'
 
 // Calling System Integration
 import { useCallManager } from '../hooks/useCallManager'
@@ -177,7 +176,7 @@ function FlyToIncident({ incident }) {
     ) {
       map.flyTo(
         [incident.latitude, incident.longitude],
-        18,
+        INCIDENT_FOCUS_ZOOM,
         { duration: 1.2 }
       )
 
@@ -342,12 +341,15 @@ function IncidentMapModal({ incident, onClose }) {
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
                   attribution="Tiles &copy; Esri"
-                  maxZoom={19}
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               ) : (
                 <TileLayer
                   attribution='&copy; OpenStreetMap contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               )}
 
@@ -708,157 +710,6 @@ function CommunityAlertsModal({ isOpen, onClose, incidents }) {
 }
 
 /* ─────────────────────────────────────────────
-   EMERGENCY HOTLINE MODAL
-───────────────────────────────────────────── */
-
-function EmergencyHotlineModal({ isOpen, onClose }) {
-  const [barangayContacts, setBarangayContacts] = useState([])
-  const [loadingContacts, setLoadingContacts] = useState(true)
-
-  // Fetch barangay officials from database
-  useEffect(() => {
-    if (isOpen) {
-      fetchBarangayContacts()
-    }
-  }, [isOpen])
-
-  const fetchBarangayContacts = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('emergency_contacts')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: true })
-
-      if (error) throw error
-      setBarangayContacts(data || [])
-    } catch (error) {
-      console.error('Error fetching barangay contacts:', error)
-    } finally {
-      setLoadingContacts(false)
-    }
-  }
-
-  const handleBackdrop = (e) => {
-    if (e.target === e.currentTarget) {
-      onClose()
-    }
-  }
-
-  useEffect(() => {
-    const handler = (e) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    if (isOpen) {
-      window.addEventListener('keydown', handler)
-    }
-    return () => {
-      window.removeEventListener('keydown', handler)
-    }
-  }, [isOpen, onClose])
-
-  if (!isOpen) return null
-
-  return (
-    <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={handleBackdrop}
-    >
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* HEADER */}
-        <div className="px-5 py-4 flex items-start justify-between gap-3 bg-blue-700">
-          <div className="text-white">
-            <div className="flex items-center gap-2 mb-0.5">
-              <Shield size={22} />
-              <span className="font-bold text-lg">Barangay Officials</span>
-            </div>
-            <p className="text-xs opacity-90">
-              Contact your barangay officials for immediate help
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/20 transition text-white"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* CONTENT */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {loadingContacts ? (
-            <div className="text-center py-12 text-gray-500">
-              Loading contacts...
-            </div>
-          ) : barangayContacts.length === 0 ? (
-            <div className="text-center py-12">
-              <User size={48} className="mx-auto text-gray-300 mb-4" />
-              <p className="text-gray-500">No barangay officials available</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {barangayContacts.map((contact) => (
-                <div
-                  key={contact.id}
-                  className="bg-gray-50 rounded-xl p-4 border border-gray-200"
-                >
-                  <div className="flex flex-col items-center text-center mb-3">
-                    {contact.photo_url ? (
-                      <img
-                        src={contact.photo_url}
-                        alt={contact.name}
-                        className="w-20 h-20 rounded-full object-cover mb-3 border-2 border-gray-200"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 rounded-full bg-blue-100 flex items-center justify-center mb-3 border-2 border-gray-200">
-                        <User size={32} className="text-blue-600" />
-                      </div>
-                    )}
-                    <h4 className="font-bold text-gray-900">{contact.name}</h4>
-                    <p className="text-sm text-blue-600 font-medium">{contact.position}</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <a
-                      href={`tel:${contact.phone}`}
-                      className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-green-50 hover:border-green-300 transition"
-                    >
-                      <Phone size={16} className="text-green-600" />
-                      {contact.phone}
-                    </a>
-                    {contact.email && (
-                      <a
-                        href={`mailto:${contact.email}`}
-                        className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-blue-50 hover:border-blue-300 transition"
-                      >
-                        <Mail size={16} className="text-blue-600" />
-                        <span className="truncate">{contact.email}</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* FOOTER */}
-        <div className="px-5 py-4 border-t bg-gray-50">
-          <button
-            onClick={onClose}
-            className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* ─────────────────────────────────────────────
    MAIN DASHBOARD
 ───────────────────────────────────────────── */
 
@@ -880,9 +731,6 @@ export default function Dashboard() {
 
   const [selectedIncident, setSelectedIncident] =
     useState(null)
-
-  const [emergencyModalOpen, setEmergencyModalOpen] =
-    useState(false)
 
   const [alertsModalOpen, setAlertsModalOpen] =
     useState(false)
@@ -1182,7 +1030,7 @@ export default function Dashboard() {
                 {/* Community Alerts */}
                 <button
                   onClick={() => setAlertsModalOpen(true)}
-                  className="flex items-center gap-3 px-4 py-4 hover:bg-yellow-50 active:bg-yellow-100 transition text-left"
+                  className="col-span-2 flex items-center gap-3 px-4 py-4 hover:bg-yellow-50 active:bg-yellow-100 transition text-left"
                 >
                   <div className="w-10 h-10 rounded-full bg-yellow-100 flex items-center justify-center flex-shrink-0">
                     <FaBell className="text-yellow-500" size={16} />
@@ -1190,21 +1038,6 @@ export default function Dashboard() {
                   <div>
                     <p className="text-sm font-bold text-gray-900 leading-tight">Community Alerts</p>
                     <p className="text-xs text-gray-500">Latest updates</p>
-                  </div>
-                  <span className="ml-auto text-gray-300 text-lg">›</span>
-                </button>
-
-                {/* Barangay Officials */}
-                <button
-                  onClick={() => setEmergencyModalOpen(true)}
-                  className="flex items-center gap-3 px-4 py-4 hover:bg-green-50 active:bg-green-100 transition text-left"
-                >
-                  <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
-                    <BsFillTelephoneFill className="text-green-500" size={16} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-gray-900 leading-tight">Barangay Officials</p>
-                    <p className="text-xs text-gray-500">Call for immediate help</p>
                   </div>
                   <span className="ml-auto text-gray-300 text-lg">›</span>
                 </button>
@@ -1417,7 +1250,7 @@ export default function Dashboard() {
 
               <button
                 onClick={() => setAlertsModalOpen(true)}
-                className="bg-white shadow-sm rounded-xl p-4 md:p-5 text-left hover:shadow-md hover:bg-green-50 transition flex items-center justify-between cursor-pointer"
+                className="col-span-2 bg-white shadow-sm rounded-xl p-4 md:p-5 text-left hover:shadow-md hover:bg-green-50 transition flex items-center justify-between cursor-pointer"
               >
                 <div className="flex flex-col items-start">
                   <div className="text-2xl mb-2">
@@ -1425,20 +1258,6 @@ export default function Dashboard() {
                   </div>
                   <h3 className="font-semibold text-gray-900 text-sm">Community Alerts</h3>
                   <p className="text-xs text-gray-600">Latest updates</p>
-                </div>
-                <span className="text-gray-300 text-5xl font-light ml-2">›</span>
-              </button>
-
-              <button
-                onClick={() => setEmergencyModalOpen(true)}
-                className="bg-white shadow-sm rounded-xl p-4 md:p-5 text-left hover:shadow-md hover:bg-orange-50 transition flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex flex-col items-start">
-                  <div className="text-2xl mb-2">
-                    <BsFillTelephoneFill className="text-red-400" />
-                  </div>
-                  <h3 className="font-semibold text-gray-900 text-sm">Barangay Officials</h3>
-                  <p className="text-xs text-gray-600">Call for immediate help</p>
                 </div>
                 <span className="text-gray-300 text-5xl font-light ml-2">›</span>
               </button>
@@ -1685,13 +1504,6 @@ export default function Dashboard() {
           </div>
         </div>
       )}
-
-      {/* EMERGENCY HOTLINE MODAL */}
-
-      <EmergencyHotlineModal
-        isOpen={emergencyModalOpen}
-        onClose={() => setEmergencyModalOpen(false)}
-      />
 
       {/* COMMUNITY ALERTS MODAL */}
 

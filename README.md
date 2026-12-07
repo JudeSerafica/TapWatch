@@ -18,9 +18,9 @@ Browser (React PWA)
 Supabase (PostgreSQL + Auth + Storage)
   ├── incidents table             Core incident reports + SOS alerts
   ├── profiles table              User profiles + roles (resident / admin)
-  ├── emergency_contacts table    Barangay officials directory
+  ├── emergency_contacts table    (unused — officials feature removed)
   ├── notifications table         In-app notification feed
-  └── emergency-contacts bucket   Official profile photos
+  └── emergency-contacts bucket   (unused — officials feature removed)
 ```
 
 ---
@@ -93,7 +93,6 @@ npm run lint
 | `/admin-reports` | Admin | All reports management |
 | `/admin-map` | Admin | Admin incident map |
 | `/admin-analytics` | Admin | Analytics + heatmap |
-| `/admin-contacts` | Admin | Barangay officials directory |
 | `/admin-settings` | Admin | System settings |
 
 ---

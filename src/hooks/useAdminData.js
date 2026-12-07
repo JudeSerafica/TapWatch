@@ -5,10 +5,9 @@
  *   - Dashboard stats / hotspots
  *   - User management (profiles + incident enrichment)
  *   - Verification queue
- *   - Emergency contacts / barangay officials
  */
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { queryKeys } from '../lib/queryKeys'
 import { STALE } from '../lib/queryClient'
@@ -134,113 +133,5 @@ export function useReputationLeaderboard(limit = 10) {
         return data ?? []
       }),
     staleTime: STALE.verifications,
-  })
-}
-
-// ─── Emergency Contacts (admin full CRUD) ─────────────────────────────────────
-async function fetchEmergencyContacts() {
-  const { supabase: sb } = await import('../lib/supabase')
-  const { data, error } = await sb
-    .from('emergency_contacts')
-    .select('*')
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  return data ?? []
-}
-
-export function useEmergencyContacts() {
-  return useQuery({
-    queryKey: queryKeys.emergencyContacts(),
-    queryFn: fetchEmergencyContacts,
-    staleTime: STALE.organization,
-  })
-}
-
-export function useUpsertContact() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ contact, editingId }) => {
-      const { supabase: sb } = await import('../lib/supabase')
-      const payload = {
-        name: contact.name,
-        position: contact.position,
-        phone: contact.phone,
-        email: contact.email,
-        photo_url: contact.photo_url,
-        is_active: contact.is_active,
-      }
-      if (editingId) {
-        const { data, error } = await sb
-          .from('emergency_contacts')
-          .update(payload)
-          .eq('id', editingId)
-          .select()
-        if (error) throw error
-        return data
-      } else {
-        const { data, error } = await sb
-          .from('emergency_contacts')
-          .insert([payload])
-          .select()
-        if (error) throw error
-        return data
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.emergencyContacts() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.officials() })
-    },
-  })
-}
-
-export function useDeleteContact() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (id) => {
-      const { supabase: sb } = await import('../lib/supabase')
-      const { error } = await sb
-        .from('emergency_contacts')
-        .delete()
-        .eq('id', id)
-      if (error) throw error
-      return id
-    },
-    onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.emergencyContacts() })
-      const previous = queryClient.getQueryData(queryKeys.emergencyContacts())
-      queryClient.setQueryData(queryKeys.emergencyContacts(), (old) =>
-        old ? old.filter((c) => c.id !== id) : old
-      )
-      return { previous }
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(queryKeys.emergencyContacts(), context.previous)
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.emergencyContacts() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.officials() })
-    },
-  })
-}
-
-// ─── Active Officials (resident read-only) ───────────────────────────────────
-async function fetchOfficials() {
-  const { supabase: sb } = await import('../lib/supabase')
-  const { data, error } = await sb
-    .from('emergency_contacts')
-    .select('*')
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-  if (error) throw error
-  return data ?? []
-}
-
-export function useOfficials() {
-  return useQuery({
-    queryKey: queryKeys.officials(),
-    queryFn: fetchOfficials,
-    staleTime: STALE.organization,
   })
 }

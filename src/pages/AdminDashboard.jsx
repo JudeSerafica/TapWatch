@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { useState, useEffect, useRef } from 'react'
 import { AlertTriangle, Activity, Clock, Zap, CheckCircle, ChevronRight, Image as ImageIcon, Play, X, AlertCircle, Phone } from 'lucide-react'
 import { MapContainer, TileLayer, Marker, Popup, useMap, GeoJSON } from 'react-leaflet'
+import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useTranslation } from '../lib/i18n'
@@ -86,7 +87,7 @@ function FlyToIncident({ incident }) {
 
   useEffect(() => {
     if (incident?.latitude && incident?.longitude) {
-      map.flyTo([incident.latitude, incident.longitude], 18, { duration: 1.2 })
+      map.flyTo([incident.latitude, incident.longitude], INCIDENT_FOCUS_ZOOM, { duration: 1.2 })
     }
   }, [incident, map])
 
@@ -245,12 +246,15 @@ function IncidentMapModal({ incident, onClose }) {
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
                   attribution="Tiles &copy; Esri"
-                  maxZoom={19}
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               ) : (
                 <TileLayer
                   attribution='&copy; OpenStreetMap contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               )}
               <MapBoundsHandler />

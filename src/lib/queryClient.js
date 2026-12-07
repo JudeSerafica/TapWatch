@@ -26,8 +26,6 @@ export const STALE = {
   stats: 2 * 60 * 1000,
   /** User profile — 5 minutes */
   profile: 5 * 60 * 1000,
-  /** Organization / barangay officials — 30 minutes */
-  organization: 30 * 60 * 1000,
   /** Admin user list — 1 minute */
   adminUsers: 60 * 1000,
   /** Pending verifications — 1 minute */

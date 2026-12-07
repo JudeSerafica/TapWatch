@@ -388,37 +388,6 @@ function SkeletonManageUsers() {
   )
 }
 
-/* ── Emergency Contacts */
-function SkeletonEmergencyContacts() {
-  return (
-    <div className="pb-16 md:pb-0">
-      <SkeletonTopBar />
-      <div className="p-4 md:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-6 w-44 rounded" />
-          <Skeleton className="h-9 w-32 rounded-xl" />
-        </div>
-        {/* Organization section cards */}
-        {Array.from({ length: 3 }).map((_, section) => (
-          <div key={section} className="bg-white rounded-xl shadow-sm overflow-hidden">
-            <Skeleton className="h-10 w-full rounded-t-xl" />
-            {Array.from({ length: section === 0 ? 1 : 3 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 p-4 border-b border-gray-100 last:border-0">
-                <Skeleton className="w-14 h-14 rounded-full flex-shrink-0" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-32 rounded" />
-                  <Skeleton className="h-3 w-20 rounded" />
-                </div>
-                <Skeleton className="h-9 w-9 rounded-full flex-shrink-0" />
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 /* ── Admin Verification Review */
 function SkeletonVerificationReview() {
   return (
@@ -565,40 +534,6 @@ function SkeletonReportIncident() {
   )
 }
 
-/* ── Barangay Officials / Emergency Hotline */
-function SkeletonOfficialsPage() {
-  return (
-    <div className="flex flex-col min-h-screen bg-white">
-      {/* Blue header */}
-      <div className="bg-blue-600 pt-12 pb-4 px-5">
-        <div className="flex items-center gap-3">
-          <Skeleton className="w-8 h-8 rounded-full bg-white/20" />
-          <Skeleton className="h-5 w-40 rounded bg-white/20" />
-        </div>
-      </div>
-      {/* Tabs */}
-      <div className="bg-white border-b border-gray-100 flex">
-        <Skeleton className="flex-1 h-12 rounded-none" />
-        <Skeleton className="flex-1 h-12 rounded-none" />
-      </div>
-      {/* List rows */}
-      <div className="flex-1 divide-y divide-gray-100">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-4 px-5 py-4">
-            <Skeleton className="w-11 h-11 rounded-full flex-shrink-0" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-3.5 w-2/3 rounded" />
-              <Skeleton className="h-3 w-1/2 rounded" />
-            </div>
-            <Skeleton className="w-9 h-9 rounded-full flex-shrink-0" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-
 /* ── Generic simple page (Profile Setup, Mobile onboarding, etc.) */
 function SkeletonSimplePage() {
   return (
@@ -631,12 +566,10 @@ function getSkeletonForPath(pathname) {
   if (pathname === '/admin-map')              return <SkeletonMapPage isAdmin />
   if (pathname === '/resident-map')           return <SkeletonMapPage />
   if (pathname === '/admin-users')            return <SkeletonManageUsers />
-  if (pathname === '/admin-contacts')         return <SkeletonEmergencyContacts />
   if (pathname === '/admin-verification')     return <SkeletonVerificationReview />
   if (pathname === '/profile')                return <SkeletonProfilePage />
   if (pathname === '/verification')           return <SkeletonVerificationCenter />
   if (pathname === '/report')                 return <SkeletonReportIncident />
-  if (pathname === '/barangay-officials')     return <SkeletonOfficialsPage />
   if (pathname === '/profile-setup')          return <SkeletonSimplePage />
   if (pathname === '/terms')                  return <SkeletonSimplePage />
   if (pathname === '/onboarding')             return <SkeletonSimplePage />
@@ -670,7 +603,6 @@ const ReportIncident       = lazy(() => import('./pages/ReportIncident'))
 const IncidentMap          = lazy(() => import('./pages/IncidentMap'))
 const Profile              = lazy(() => import('./pages/Profile'))
 const VerificationCenter   = lazy(() => import('./pages/VerificationCenter'))
-const BarangayOfficialsPage = lazy(() => import('./pages/BarangayOfficialsPage'))
 
 // Auth utility pages
 const ForgotPassword          = lazy(() => import('./pages/ForgotPassword'))
@@ -684,7 +616,6 @@ const AdminDashboard          = lazy(() => import('./pages/AdminDashboard'))
 const AdminMap                = lazy(() => import('./pages/AdminMap'))
 const AllReports              = lazy(() => import('./pages/AllReports'))
 const Analytics               = lazy(() => import('./pages/AnalyticsPage'))
-const EmergencyContacts       = lazy(() => import('./pages/EmergencyContacts'))
 const AdminVerificationReview = lazy(() => import('./pages/AdminVerificationReview'))
 const ManageUsers             = lazy(() => import('./pages/ManageUsers'))
 
@@ -882,14 +813,12 @@ function AppRoutes() {
         <Route path="/report" element={<RequireAuth><ReportIncident /></RequireAuth>} />
         <Route path="/resident-map" element={<RequireAuth><IncidentMap /></RequireAuth>} />
         <Route path="/verification" element={<RequireAuth><VerificationCenter /></RequireAuth>} />
-        <Route path="/barangay-officials" element={<RequireAuth><BarangayOfficialsPage /></RequireAuth>} />
 
         {/* Admin routes — require admin role */}
         <Route path="/admin" element={<RequireAdmin><AdminLayout><AdminDashboard /></AdminLayout></RequireAdmin>} />
         <Route path="/admin-map" element={<RequireAdmin><AdminLayout><AdminMap /></AdminLayout></RequireAdmin>} />
         <Route path="/admin-reports" element={<RequireAdmin><AdminLayout><AllReports /></AdminLayout></RequireAdmin>} />
         <Route path="/admin-analytics" element={<RequireAdmin><AdminLayout><Analytics /></AdminLayout></RequireAdmin>} />
-        <Route path="/admin-contacts" element={<RequireAdmin><AdminLayout><EmergencyContacts /></AdminLayout></RequireAdmin>} />
         <Route path="/admin-verification" element={<RequireAdmin><AdminLayout><AdminVerificationReview /></AdminLayout></RequireAdmin>} />
         <Route path="/admin-settings" element={<Navigate to="/admin" replace />} />
         <Route path="/admin-users" element={<RequireAdmin><AdminLayout><ManageUsers /></AdminLayout></RequireAdmin>} />

@@ -8,6 +8,7 @@ import {
   Popup,
   useMap
 } from 'react-leaflet'
+import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import { ChevronDown } from 'lucide-react'
 import L from 'leaflet'
 import { useTranslation } from '../lib/i18n'
@@ -125,7 +126,7 @@ function FocusOnIncident({ incident }) {
   useEffect(() => {
     if (incident && incident.latitude && incident.longitude) {
       // Fly to the incident location
-      map.flyTo([incident.latitude, incident.longitude], 18, {
+      map.flyTo([incident.latitude, incident.longitude], INCIDENT_FOCUS_ZOOM, {
         duration: 1.5,
       })
     }
@@ -298,10 +299,11 @@ export default function IncidentMap() {
               {isSatellite ? (
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  maxZoom={19}
+                  maxNativeZoom={TILE_NATIVE_MAX_ZOOM}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
               ) : (
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={TILE_NATIVE_MAX_ZOOM} maxZoom={MAP_MAX_ZOOM} />
               )}
 
               {/* ✅ FIXED MAP BOUNDS */}

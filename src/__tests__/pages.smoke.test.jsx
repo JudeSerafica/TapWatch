@@ -88,11 +88,11 @@ const PAGES = [
   // resident / public
   ['LandingPage', 'resident'], ['MobileIntroPage', 'resident'], ['MobileTermsPage', 'resident'], ['MobileOnboardingPage', 'resident'],
   ['Login', 'resident'], ['Signup', 'resident'], ['ProfileSetup', 'resident'], ['Dashboard', 'resident'], ['ReportIncident', 'resident'],
-  ['IncidentMap', 'resident'], ['Profile', 'resident'], ['VerificationCenter', 'resident'], ['BarangayOfficialsPage', 'resident'],
+  ['IncidentMap', 'resident'], ['Profile', 'resident'], ['VerificationCenter', 'resident'],
   ['ForgotPassword', 'resident'], ['ResetPassword', 'resident'],
   // admin
   ['AdminLogin', 'admin'], ['AdminDashboard', 'admin'], ['AdminMap', 'admin'], ['AllReports', 'admin'], ['AnalyticsPage', 'admin'],
-  ['EmergencyContacts', 'admin'], ['AdminVerificationReview', 'admin'], ['ManageUsers', 'admin'],
+  ['AdminVerificationReview', 'admin'], ['ManageUsers', 'admin'],
 ]
 
 const FATAL = /UNCAUGHT|Maximum update depth|is not defined|Cannot read prop|is not a function|Element type is invalid|Too many re-renders/

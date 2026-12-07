@@ -49,13 +49,6 @@ export const queryKeys = {
   /** Reputation leaderboard */
   reputationLeaderboard: () => ['admin', 'verifications', 'leaderboard'],
 
-  // ── Organization / Contacts ───────────────────────────────────
-  /** Emergency contacts / barangay officials (admin write) */
-  emergencyContacts: () => ['organization', 'contacts'],
-
-  /** Active barangay officials (resident read) */
-  officials: () => ['organization', 'officials'],
-
   // ── Comments ─────────────────────────────────────────────────
   /** Comments thread for a specific incident */
   comments: (incidentId) => ['incidents', 'comments', incidentId],

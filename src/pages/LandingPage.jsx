@@ -1331,7 +1331,6 @@ function Footer() {
                   <button onClick={() => scrollTo(id)} className="hover:text-blue-400 transition-colors text-left">{l}</button>
                 </li>
               ))}
-              <li><button onClick={() => navigate('/admin-contacts')} className="hover:text-blue-400 transition-colors">Emergency Contacts</button></li>
             </ul>
           </div>
 

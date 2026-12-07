@@ -3,10 +3,9 @@ import SkeletonAvatar from './SkeletonAvatar'
 
 /**
  * SkeletonProfile — placeholder for a profile header card.
- * Mirrors the gradient banner on the resident Profile page
- * and the official cards on the Barangay Officials page.
+ * Mirrors the gradient banner on the resident Profile page.
  *
- * @param {boolean} compact  Smaller layout (for official/kagawad cards)
+ * @param {boolean} compact  Smaller layout
  */
 export default function SkeletonProfile({ compact = false, className = '' }) {
   if (compact) {
