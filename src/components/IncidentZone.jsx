@@ -6,7 +6,7 @@ import { Circle } from 'react-leaflet'
  * grows and shrinks with the map zoom like the streets around it.
  * The pulse animation lives in index.css (.incident-zone--pulse).
  */
-export const INCIDENT_ZONE_RADIUS_M = 30
+export const INCIDENT_ZONE_RADIUS_M = 20
 
 export default function IncidentZone({ latitude, longitude, radius = INCIDENT_ZONE_RADIUS_M }) {
   const lat = Number(latitude)
