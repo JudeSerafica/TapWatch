@@ -6,6 +6,12 @@ import { notifyAllAdmins } from '../lib/notificationService'
 import { useNavigate } from 'react-router-dom'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
 import { playSOSAlarm } from '../lib/alarmService'
+import { isInsideEastTapinac } from '../lib/geofence'
+
+const OUTSIDE_BOUNDARY_MSG =
+  'SOS is only available inside Barangay East Tapinac. Your current location is outside the barangay boundary. For emergencies, call 911.'
+const NO_LOCATION_MSG =
+  'We could not get your location. Turn on Location/GPS and allow location access, then try again. SOS only works inside Barangay East Tapinac. For emergencies, call 911.'
 
 // Color mapping for incident types
 const typeColors = {
@@ -120,21 +126,36 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
   const [showSuccess, setShowSuccess] = useState(false)
   const [showVerificationModal, setShowVerificationModal] = useState(false)
   const [isRequestingPermission, setIsRequestingPermission] = useState(false)
-  const [locationWarning, setLocationWarning] = useState(null)
   const [isSatellite, setIsSatellite] = useState(true)
   const [sosError, setSosError] = useState('')
+  // Bumped on cancel so a late GPS answer can't start an SOS the user cancelled.
+  const locationRequestId = useRef(0)
+
+  // Stop and explain why SOS can't be sent (outside barangay / no GPS).
+  const blockSOS = (message) => {
+    setIsRequestingPermission(false)
+    setIsActivated(false)
+    setCountdown(5)
+    setLocation(null)
+    setSosError(message)
+  }
 
   // Get location with proper permission handling
   const requestLocationPermission = () => {
     console.log('🔴 USER CLICKED ACTIVATE SOS - REQUESTING LOCATION')
     setIsRequestingPermission(true)
-    
+
     if (!navigator.geolocation) {
       console.error('❌ CRITICAL: Geolocation API not available on this device')
-      setIsRequestingPermission(false)
-      setIsActivated(true)
+      blockSOS(NO_LOCATION_MSG)
       return
     }
+
+    // Success, error and our own timeout can race; only the first one counts.
+    // A cancel (new request id) also makes this request stale.
+    const requestId = ++locationRequestId.current
+    let settledFlag = false
+    const isSettled = () => settledFlag || requestId !== locationRequestId.current
 
     console.log('📍 Calling navigator.geolocation.getCurrentPosition()...')
     console.log('   This should trigger a permission dialog on the device')
@@ -149,14 +170,17 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
 
     // Timeout for location request
     const timeoutId = setTimeout(() => {
+      if (isSettled()) return
+      settledFlag = true
       console.warn(`⚠️ Location request timed out after ${timeoutDuration/1000} seconds`)
-      setIsRequestingPermission(false)
-      setIsActivated(true)
+      blockSOS(NO_LOCATION_MSG)
     }, timeoutDuration)
 
     // This will trigger the browser's/device's NATIVE permission dialog
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (isSettled()) return
+        settledFlag = true
         clearTimeout(timeoutId)
         // SUCCESS - User allowed location
         console.log('✅✅✅ LOCATION PERMISSION GRANTED AND CAPTURED ✅✅✅')
@@ -205,8 +229,7 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
           console.error('❌ INVALID COORDINATES RECEIVED')
           console.error(`    Latitude:  ${lat} (type: ${typeof lat})`)
           console.error(`    Longitude: ${lng} (type: ${typeof lng})`)
-          setIsRequestingPermission(false)
-          setIsActivated(true)
+          blockSOS(NO_LOCATION_MSG)
           return
         }
         
@@ -219,13 +242,7 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
         console.log(`    Longitude: ${lng}`)
         console.log(`    Accuracy:  ±${Math.round(accuracy)}m margin of error`)
         
-        // 🎯 AREA VALIDATION: Check if location is near East Tapinac, Imus, Cavite
-        const expectedLat = 14.835   // East Tapinac center
-        const expectedLng = 120.283  // East Tapinac center
-        const distanceLat = Math.abs(lat - expectedLat)
-        const distanceLng = Math.abs(lng - expectedLng)
-        
-        // Assess accuracy quality and area validation
+        // Assess accuracy quality
         if (accuracy > 100) {
           console.warn(`⚠️ WARNING: Location accuracy is moderate (±${Math.round(accuracy)}m)`)
         } else if (accuracy <= 20) {
@@ -234,20 +251,15 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
           console.log(`✅ GOOD: Good GPS accuracy (±${Math.round(accuracy)}m)`)
         }
         
-        // If more than 10km away (~0.1 degrees), warn user
-        if (distanceLat > 0.1 || distanceLng > 0.1) {
-          console.warn(`⚠️⚠️⚠️ WARNING: Location seems FAR from East Tapinac, Imus, Cavite!`)
-          console.warn(`    Expected: Lat ~14.835, Lng ~120.283`)
-          console.warn(`    Received: Lat ${lat}, Lng ${lng}`)
-          console.warn(`    Distance: ${(distanceLat * 111).toFixed(2)}km N/S, ${(distanceLng * 111).toFixed(2)}km E/W`)
-          console.warn(`    This may be correct if you're testing outside the barangay`)
-          setLocationWarning(`Location is ${(Math.max(distanceLat, distanceLng) * 111).toFixed(1)}km from East Tapinac`)
-        } else {
-          console.log(`✅ LOCATION VALIDATED: Within East Tapinac area`)
-          console.log(`    Distance from center: ${(distanceLat * 111 * 1000).toFixed(0)}m N/S, ${(distanceLng * 111 * 1000).toFixed(0)}m E/W`)
-          setLocationWarning(null)
+        // 🚧 BOUNDARY CHECK: SOS only works inside Barangay East Tapinac
+        if (!isInsideEastTapinac(lat, lng)) {
+          console.warn(`🚫 SOS BLOCKED: Lat ${lat}, Lng ${lng} is outside the East Tapinac boundary`)
+          blockSOS(OUTSIDE_BOUNDARY_MSG)
+          return
         }
-        
+        console.log('✅ LOCATION VALIDATED: Inside Barangay East Tapinac')
+        setSosError('')
+
         setLocation({
           latitude: lat,
           longitude: lng,
@@ -260,6 +272,8 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
         setIsActivated(true)
       },
       (error) => {
+        if (isSettled()) return
+        settledFlag = true
         clearTimeout(timeoutId)
         // ERROR - Location failed
         console.error('❌ GEOLOCATION ERROR')
@@ -280,11 +294,8 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
         })()
         
         console.error(`Details: ${errorMsg}`)
-        console.log('⚠️ NO FALLBACK - Location unavailable because user has location disabled or denied permission')
-        
-        // DO NOT use fallback - just proceed without location
-        setIsRequestingPermission(false)
-        setIsActivated(true)
+        // Without a location we can't confirm the user is inside the barangay
+        blockSOS(NO_LOCATION_MSG)
       },
       { 
         enableHighAccuracy: true,     // Request high accuracy GPS (will use more battery on mobile)
@@ -365,6 +376,16 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
         }
       }
 
+      // Final guard: never send an SOS without a location inside East Tapinac
+      if (validLat === null || validLng === null) {
+        blockSOS(NO_LOCATION_MSG)
+        return
+      }
+      if (!isInsideEastTapinac(validLat, validLng)) {
+        blockSOS(OUTSIDE_BOUNDARY_MSG)
+        return
+      }
+
       const sosIncident = {
         type: 'crime',
         description: `from ${profileToUse?.full_name || 'User'}. Immediate assistance needed!`,
@@ -394,6 +415,10 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
 
       if (error) {
         console.error('❌ Database error:', error)
+        if (/outside barangay east tapinac/i.test(error.message || '')) {
+          blockSOS(OUTSIDE_BOUNDARY_MSG)
+          return
+        }
         setSosError('Unable to send SOS alert. Please call 911 directly for immediate help!')
         setIsActivated(false)
         setCountdown(5)
@@ -430,6 +455,9 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
       return
     }
 
+    if (isRequestingPermission) return
+    setSosError('')
+    setLocation(null)
     console.log('🔴 ACTIVATE SOS button clicked - requesting location permission...')
     // Request location permission from device when user activates SOS
     // The permission dialog will appear on the user's device
@@ -437,8 +465,12 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
   }
 
   const handleCancel = () => {
+    locationRequestId.current++ // ignore any GPS answer still on its way
+    setIsRequestingPermission(false)
     setIsActivated(false)
     setCountdown(5)
+    setSosError('')
+    setLocation(null)
     onClose()
   }
 
@@ -720,6 +752,7 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
                 <p className="text-xs text-blue-900 font-semibold mb-1">📍 Your Location Will Be Shared</p>
                 <p className="text-[10px] text-blue-700">
                   GPS will capture your exact coordinates and send them to barangay officials for immediate response.
+                  SOS only works inside Barangay East Tapinac.
                 </p>
               </div>
 
@@ -737,9 +770,13 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
               <div className="space-y-2.5 sm:space-y-3">
                 <button
                   onClick={handleActivate}
-                  className="w-full py-3 sm:py-4 rounded-xl font-bold text-base sm:text-lg transition bg-red-600 hover:bg-red-700 text-white active:scale-95"
+                  disabled={isRequestingPermission}
+                  aria-busy={isRequestingPermission}
+                  className="w-full py-3 sm:py-4 rounded-xl font-bold text-base sm:text-lg transition bg-red-600 hover:bg-red-700 text-white active:scale-95 disabled:opacity-70 disabled:cursor-wait"
                 >
-                  ACTIVATE SOS
+                  {isRequestingPermission
+                    ? '📍 Checking your location...'
+                    : sosError ? 'TRY AGAIN' : 'ACTIVATE SOS'}
                 </button>
                 <button
                   onClick={handleCancel}
@@ -786,15 +823,7 @@ export default function SOSPanicModal({ isOpen, onClose, profile }) {
                   <p className="text-[9px] opacity-60 font-mono">
                     {location.latitude?.toFixed(6)}, {location.longitude?.toFixed(6)}
                   </p>
-                  {locationWarning && (
-                    <p
-                      role="alert"
-                      aria-live="assertive"
-                      className="text-[10px] opacity-90 text-yellow-200 bg-yellow-900/30 px-2 py-1 rounded mt-1"
-                    >
-                      ⚠️ {locationWarning}
-                    </p>
-                  )}
+                  <p className="text-[10px] text-green-200">✓ Inside Barangay East Tapinac</p>
                 </div>
               )}
               <button
