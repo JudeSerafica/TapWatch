@@ -814,7 +814,7 @@ function DesktopSignup({ navigate, formState }) {
 export default function Signup() {
   const navigate = useNavigate()
   const { signUp } = useAuth()
-  const [form, setForm]                     = useState({ name: '', phone: '', email: '', password: '', confirmPassword: '', mode: 'phone', otp: '' })
+  const [form, setForm]                     = useState({ name: '', phone: '', email: '', password: '', confirmPassword: '', mode: 'email', otp: '' })
   const [error, setError]                   = useState('')
   const [loading, setLoading]               = useState(false)
   const [verifyingPhone, setVerifyingPhone] = useState(false)

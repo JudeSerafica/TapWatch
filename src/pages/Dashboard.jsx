@@ -892,7 +892,7 @@ export default function Dashboard() {
 
   const [showProfileSetupModal, setShowProfileSetupModal] = useState(false)
 
-  // Terms of Use modal — show once per new user AFTER profile is complete
+  // Terms of Use modal — show once per new user BEFORE the Complete Profile modal
   // On mobile: navigate to /terms page. On desktop: show the modal.
   const [showTermsModal, setShowTermsModal] = useState(false)
 
@@ -903,16 +903,22 @@ export default function Dashboard() {
     return age < 30 * 24 * 60 * 60 * 1000
   }
 
-  // shouldShowTerms: new account + not yet accepted
+  // shouldShowTerms: new account + not yet accepted (checked before profile completeness)
   const shouldShowTerms = (prof) =>
-    prof?.role !== 'admin' &&
-    prof?.phone && prof?.address && prof?.purok &&
+    !!prof &&
+    prof.role !== 'admin' &&
     isNewAccount(prof) &&
-    !prof?.terms_accepted_at
+    !prof.terms_accepted_at
+
+  const isProfileIncomplete = (prof) =>
+    !!prof && (!prof.phone || !prof.address || !prof.purok)
 
   const handleTermsAccept = async () => {
-    await acceptTerms()
+    const { error } = await acceptTerms()
+    if (error) return // keep the modal open so the user can try again
     setShowTermsModal(false)
+    // acceptTerms refreshes the profile; the onboarding effect then opens
+    // the Complete Your Profile modal if the profile is still incomplete.
   }
 
   const handleTermsCancel = async () => {
@@ -953,9 +959,15 @@ export default function Dashboard() {
 
   const { saveProfile, acceptTerms, markVerificationModalSeen } = useAuth()
 
-  // Check if profile is incomplete on mount
+  // Onboarding order: Terms of Use first, then Complete Your Profile.
+  // Re-runs when the profile refreshes (e.g. after acceptTerms), so the
+  // profile modal appears right after the terms are accepted.
   useEffect(() => {
-    if (profile && (!profile.phone || !profile.address || !profile.purok)) {
+    if (shouldShowTerms(profile)) {
+      // New account, terms not yet accepted
+      // Mobile → navigate to /terms page; Desktop → show modal
+      triggerTerms()
+    } else if (isProfileIncomplete(profile)) {
       setShowProfileSetupModal(true)
       setProfileForm({
         fullName: profile.full_name || '',
@@ -963,14 +975,6 @@ export default function Dashboard() {
         purok: profile.purok || '',
         address: profile.address || '',
       })
-    } else if (shouldShowTerms(profile)) {
-      // Profile is complete, new account, terms not yet accepted
-      // Mobile → navigate to /terms page; Desktop → show modal
-      if (window.innerWidth < 1024) {
-        navigate('/terms')
-      } else {
-        setShowTermsModal(true)
-      }
     }
   }, [profile])
 
@@ -1018,14 +1022,6 @@ export default function Dashboard() {
       setProfileError(error)
     } else {
       setShowProfileSetupModal(false)
-      // Show Terms of Use next — only for new accounts that haven't accepted yet
-      if (shouldShowTerms({ ...profile, phone: profileForm.phone, address: profileForm.address, purok: profileForm.purok })) {
-        if (window.innerWidth < 1024) {
-          navigate('/terms')
-        } else {
-          setShowTermsModal(true)
-        }
-      }
     }
   }
 
