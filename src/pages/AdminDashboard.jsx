@@ -4,6 +4,7 @@ import { AlertTriangle, Activity, Clock, Zap, CheckCircle, ChevronRight, Image a
 import { MapContainer, TileLayer, Marker, Popup, useMap, GeoJSON } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import SatelliteTileLayer from '../components/SatelliteTileLayer'
+import { getIncidentMediaUrl } from '../lib/incidentMedia'
 import IncidentZone from '../components/IncidentZone'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -674,9 +675,15 @@ export default function AdminDashboard() {
                           <span className="text-xs text-gray-500 truncate">{inc.location || 'Unknown'}</span>
                           {inc.media_url && (
                             <button
-                              onClick={(e) => {
+                              onClick={async (e) => {
                                 e.stopPropagation()
-                                setSelectedMedia({ url: inc.media_url, name: inc.media_name || 'Media' })
+                                // Private bucket: open through a short-lived signed link
+                                const url = await getIncidentMediaUrl(inc.media_url)
+                                if (!url) {
+                                  window.alert('Unable to load this media. Please try again.')
+                                  return
+                                }
+                                setSelectedMedia({ url, name: inc.media_name || 'Media' })
                                 setMediaPreviewOpen(true)
                               }}
                               className="ml-auto md:ml-2 p-1 hover:bg-blue-100 rounded transition"

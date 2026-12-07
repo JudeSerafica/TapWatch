@@ -129,10 +129,6 @@ export const uploadEvidence = async (file, incidentId, userId, onProgress) => {
 
     onProgress?.(80, 'Finalizing...')
 
-    // Get public URL
-    const { data: urlData } = supabase.storage
-      .from(STORAGE_BUCKET)
-      .getPublicUrl(fileName)
 
     // Save to evidence table
     const { data: evidence, error: dbError } = await supabase
@@ -142,7 +138,8 @@ export const uploadEvidence = async (file, incidentId, userId, onProgress) => {
         uploaded_by: userId,
         file_name: file.name,
         file_path: fileName,
-        file_url: urlData.publicUrl,
+        // Private bucket: store the path; view via getIncidentMediaUrl() (src/lib/incidentMedia.js)
+        file_url: fileName,
         file_type: file.type,
         file_size: fileToUpload.size,
         media_type: validation.isImage ? 'image' : 'video',

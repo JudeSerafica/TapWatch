@@ -730,15 +730,11 @@ const uploadMedia = async () => {
 
   await uploadWithTimeout
 
-  setUploadProgress(80)
-
-  const { data } = supabase.storage
-    .from('incident-media')
-    .getPublicUrl(filePath)
-
   setUploadProgress(100)
 
-  return data.publicUrl
+  // The bucket is private: save the storage path, not a public URL.
+  // Viewers get a short-lived signed link (src/lib/incidentMedia.js).
+  return filePath
 }
 
   const handleSubmit = async (e) => {

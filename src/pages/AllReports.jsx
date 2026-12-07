@@ -23,6 +23,7 @@ import {
 } from 'react-leaflet'
 import { TILE_NATIVE_MAX_ZOOM, MAP_MAX_ZOOM, INCIDENT_FOCUS_ZOOM } from '../lib/mapZoom'
 import SatelliteTileLayer from '../components/SatelliteTileLayer'
+import { getIncidentMediaUrl } from '../lib/incidentMedia'
 import IncidentZone from '../components/IncidentZone'
 import L from 'leaflet'
 import * as ExcelJS from 'exceljs'
@@ -832,14 +833,21 @@ export default function AllReports() {
     try {
       console.log(`🔍 Admin scanning ${isVideo ? 'video' : 'image'} for authenticity...`)
       
-      let imageToAnalyze = selectedIncident.media_url
+      // Private bucket: analyze through a short-lived signed link
+      const mediaUrl = await getIncidentMediaUrl(selectedIncident.media_url)
+      if (!mediaUrl) {
+        showToast('Unable to load this media. Please try again.', 'error')
+        setScanningImage(false)
+        return
+      }
+      let imageToAnalyze = mediaUrl
 
       // If it's a video, extract first frame
       if (isVideo) {
         console.log('📹 Video detected, extracting first frame...')
         showToast('📹 Extracting video frame...', 'success')
-        
-        imageToAnalyze = await extractVideoFrame(selectedIncident.media_url)
+
+        imageToAnalyze = await extractVideoFrame(mediaUrl)
         
         if (!imageToAnalyze) {
           showToast('Failed to extract video frame', 'error')
@@ -1876,9 +1884,15 @@ export default function AllReports() {
 
             {selectedIncident.media_url ? (
               <button
-                onClick={() => {
+                onClick={async () => {
+                  // Private bucket: open through a short-lived signed link
+                  const url = await getIncidentMediaUrl(selectedIncident.media_url)
+                  if (!url) {
+                    showToast('Unable to load this media. Please try again.', 'error')
+                    return
+                  }
                   setSelectedMedia({
-                    url: selectedIncident.media_url,
+                    url,
                     name: selectedIncident.media_name || 'Media'
                   })
 
