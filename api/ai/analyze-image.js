@@ -4,9 +4,23 @@ import { withEnvelope } from '../_lib/envelope.js'
 // ~3 MB of base64; stays under Vercel's 4.5 MB request body limit
 const MAX_IMAGE_DATA_URL_LENGTH = 4_000_000
 
-const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
-// Vision-capable Qwen model on Groq (same key as /api/ai/classify)
-const MODEL = 'qwen/qwen3.8-27b'
+// Tried in order. Gemini (via UnoRouter) is the most accurate, but its free
+// tier allows only 1 request per minute per account, so when it is busy or
+// fails, Groq's vision-capable Qwen takes over.
+const PROVIDERS = [
+  {
+    name: 'UnoRouter Gemini',
+    url: 'https://api.unorouter.com/v1/chat/completions',
+    keyEnv: 'UNOROUTER_API_KEY',
+    model: 'gemini-2.5-flash:free',
+  },
+  {
+    name: 'Groq Qwen',
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    keyEnv: 'GROQ_API_KEY',
+    model: 'qwen/qwen3.8-27b',
+  },
+]
 const VALID_TYPES = ['Fire', 'Flood', 'Crime', 'Accident', 'Disturbance', 'Unknown']
 
 const SYSTEM_PROMPT =
@@ -62,12 +76,12 @@ function parseAnalysis(content) {
   }
 }
 
-async function analyzeOnce(apiKey, imageDataUrl) {
-  const response = await fetch(GROQ_URL, {
+async function analyzeOnce(provider, apiKey, imageDataUrl) {
+  const response = await fetch(provider.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
     body: JSON.stringify({
-      model: MODEL,
+      model: provider.model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         {
@@ -85,7 +99,7 @@ async function analyzeOnce(apiKey, imageDataUrl) {
 
   if (!response.ok) {
     const err = await response.text()
-    console.error('[AI/analyze-image] Groq error:', response.status, err.substring(0, 200))
+    console.error(`[AI/analyze-image] ${provider.name} error:`, response.status, err.substring(0, 200))
     return { status: response.status }
   }
 
@@ -108,23 +122,35 @@ async function handler(req, res) {
   if (imageDataUrl.length > MAX_IMAGE_DATA_URL_LENGTH)
     return res.status(413).json({ error: 'Image is too large.' })
 
-  const apiKey = process.env.GROQ_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'AI service not configured.' })
+  const providers = PROVIDERS.filter((p) => process.env[p.keyEnv])
+  if (providers.length === 0) return res.status(500).json({ error: 'AI service not configured.' })
 
-  try {
+  let allBusy = true
+  for (const provider of providers) {
     // The model occasionally returns an empty or incomplete object; try once more.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const { status, analysis } = await analyzeOnce(apiKey, imageDataUrl)
-      if (status === 429) return res.status(429).json({ error: 'AI is busy. Please try again in a moment.' })
-      if (status) return res.status(502).json({ error: 'AI service unavailable. Please try again.' })
-      if (analysis) return res.status(200).json({ content: JSON.stringify(analysis) })
-      console.warn('[AI/analyze-image] incomplete AI reply, attempt', attempt + 1)
+      let result
+      try {
+        result = await analyzeOnce(provider, process.env[provider.keyEnv], imageDataUrl)
+      } catch (err) {
+        console.error(`[AI/analyze-image] ${provider.name} error:`, err.message)
+        result = { status: 500 }
+      }
+      if (result.analysis) {
+        return res.status(200).json({ content: JSON.stringify({ ...result.analysis, provider: provider.name }) })
+      }
+      if (result.status) {
+        if (result.status !== 429) allBusy = false
+        break // this provider is busy or failing: move on to the next one
+      }
+      allBusy = false
+      console.warn(`[AI/analyze-image] ${provider.name} incomplete reply, attempt`, attempt + 1)
     }
-    return res.status(502).json({ error: 'AI could not analyze this image. Please try again.' })
-  } catch (err) {
-    console.error('[AI/analyze-image] error:', err.message)
-    return res.status(500).json({ error: 'AI service unavailable. Please try again.' })
   }
+
+  return allBusy
+    ? res.status(429).json({ error: 'AI is busy. Please try again in a moment.' })
+    : res.status(502).json({ error: 'AI could not analyze this image. Please try again.' })
 }
 
 export default withEnvelope(handler)
