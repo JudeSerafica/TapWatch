@@ -19,19 +19,24 @@ async function handler(req, res) {
   if (imageDataUrl.length > MAX_IMAGE_DATA_URL_LENGTH)
     return res.status(413).json({ error: 'Image is too large.' })
 
-  const apiKey = process.env.UNOROUTER_API_KEY
+  // Groq serves a vision-capable Qwen model (same key as /api/ai/classify)
+  const apiKey = process.env.GROQ_API_KEY
   if (!apiKey) return res.status(500).json({ error: 'AI service not configured.' })
 
   try {
-    const response = await fetch('https://api.unorouter.com/v1/chat/completions', {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'deepseek-v4-flash:free',
+        model: 'qwen/qwen3.8-27b',
         messages: [
+          {
+            role: 'system',
+            content: 'You analyze photos for a barangay emergency app in the Philippines. Respond with ONLY valid JSON, no markdown, no thinking tags.',
+          },
           {
             role: 'user',
             content: [
@@ -53,7 +58,7 @@ async function handler(req, res) {
 
     if (!response.ok) {
       const err = await response.text()
-      console.error('[AI/analyze-image] UnoRouter error:', response.status, err.substring(0, 200))
+      console.error('[AI/analyze-image] Groq error:', response.status, err.substring(0, 200))
       return res.status(502).json({ error: 'AI service unavailable. Please try again.' })
     }
 

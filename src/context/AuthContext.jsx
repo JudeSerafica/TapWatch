@@ -269,6 +269,9 @@ export function AuthProvider({ children }) {
   }
 
   const signOut = async () => {
+    // After sign-out, send each role back to its own login page
+    // (not the Landing Page). Read the role before profile is cleared.
+    const loginPath = profile?.role === 'admin' ? '/admin-login' : '/login'
     try {
       // Clear all user-specific TanStack Query cache so the next user
       // never sees the previous resident's private data.
@@ -301,12 +304,12 @@ export function AuthProvider({ children }) {
 
       // Hard redirect so all in-memory state is fully reset.
       // replace() removes the current page from browser history.
-      window.location.replace('/')
+      window.location.replace(loginPath)
 
       return { error: null }
     } catch (error) {
       console.error('Sign out error:', error)
-      window.location.replace('/')
+      window.location.replace(loginPath)
       return { error: error.message }
     }
   }

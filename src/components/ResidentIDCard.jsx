@@ -1,14 +1,12 @@
 import { useRef } from 'react'
-import { X, Download, Shield, MapPin, CheckCircle } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
+import { X, Shield, MapPin, CheckCircle } from 'lucide-react'
 
 /**
  * ResidentIDCard
  *
  * A digital barangay resident ID card displayed in a modal.
- * The QR code encodes only the resident_id (e.g. "R-2026-000124")
- * so the backend can look up the resident securely without
- * embedding sensitive personal data in the QR value.
+ * Shows the resident's name, verification status, Resident ID
+ * (e.g. "R-2026-000124") and location.
  *
  * Props:
  *   profile  – the full profile object from AuthContext
@@ -27,9 +25,6 @@ export default function ResidentIDCard({ profile, user, onClose }) {
 
   // Location line — prefer purok + address
   const locationLine = [purok, address].filter(Boolean).join(', ') || 'East Tapinac, Olongapo City'
-
-  // QR value: just the resident_id so the admin scanner can look it up
-  const qrValue = residentId !== '—' ? residentId : `TW-USER-${profile?.id || 'unknown'}`
 
   // Initials fallback for avatar
   const initials = fullName
@@ -142,23 +137,6 @@ export default function ResidentIDCard({ profile, user, onClose }) {
             <div className="flex items-start gap-2 mb-5 px-1">
               <MapPin size={14} className="text-gray-400 mt-0.5 flex-shrink-0" />
               <p className="text-gray-600 text-xs leading-relaxed">{locationLine}</p>
-            </div>
-
-            {/* QR Code */}
-            <div className="flex flex-col items-center mb-5">
-              <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 inline-block">
-                <QRCodeSVG
-                  value={qrValue}
-                  size={140}
-                  bgColor="#ffffff"
-                  fgColor="#1B4FD8"
-                  level="M"
-                  includeMargin={false}
-                />
-              </div>
-              <p className="text-[10px] text-gray-400 mt-2 text-center">
-                Scan to verify resident identity
-              </p>
             </div>
 
             {/* Footer verification line */}

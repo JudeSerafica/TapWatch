@@ -10,6 +10,8 @@ import { envelopeMiddleware } from './api/_lib/envelope.js'
 import authLoginHandler from './api/auth/login.js'
 import authUpdatePasswordHandler from './api/auth/update-password.js'
 import smsSendHandler from './api/sms/send.js'
+import aiClassifyHandler from './api/ai/classify.js'
+import aiAnalyzeImageHandler from './api/ai/analyze-image.js'
 
 const app = express()
 app.use(cors({
@@ -211,110 +213,11 @@ app.post('/api/verify', async (req, res) => {
   }
 })
 
-// ── AI provider config ─────────────────────────────────────────────────────
-// OpenRouter keys (sk-or-*) hit openrouter.ai; raw OpenAI keys (sk-proj-*/sk-*)
-// hit api.openai.com. OpenRouter is OpenAI-compatible but needs the "openai/"
-// model prefix. Auto-detect so either key type works without code changes.
-const AI_BASE_URL = process.env.OPENAI_API_KEY?.startsWith('sk-or-')
-  ? 'https://openrouter.ai/api/v1/chat/completions'
-  : 'https://api.openai.com/v1/chat/completions'
-const AI_MODEL_PREFIX = process.env.OPENAI_API_KEY?.startsWith('sk-or-') ? 'openai/' : ''
-const GPT_MINI   = `${AI_MODEL_PREFIX}gpt-4o-mini`   // text classification
-const GPT_VISION = `${AI_MODEL_PREFIX}gpt-4o`       // image analysis (vision)
-
-// ── POST /api/ai/classify — OpenAI text classification proxy ───────────────
-app.post('/api/ai/classify', requireUser(), async (req, res) => {
-  const { description } = req.body
-  if (typeof description !== 'string' || !description.trim()) return res.status(400).json({ error: 'description required' })
-  if (description.length > 2000) return res.status(413).json({ error: 'Description is too long.' })
-
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured on server' })
-
-  try {
-    const response = await fetch(AI_BASE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: GPT_MINI,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are an emergency incident classifier for a barangay in the Philippines. Classify into exactly one of: Crime, Fire, Flood, Accident, Disturbance. Respond with ONLY valid JSON, no markdown.'
-          },
-          {
-            role: 'user',
-            content: `Classify this incident: "${description}"\n\nRespond ONLY with this JSON:\n{"type":"Fire","confidence":0.9,"urgency":"critical","keywords":["fire"],"reasoning":"one sentence"}`
-          }
-        ],
-        temperature: 0.2,
-        max_tokens: 300,
-        response_format: { type: 'json_object' }
-      })
-    })
-
-    if (!response.ok) {
-      const err = await response.text()
-      console.error('[AI/classify] OpenAI error:', response.status, err.substring(0, 200))
-      return res.status(502).json({ error: 'AI classification unavailable. Please try again.' })
-    }
-
-    const data = await response.json()
-    res.json({ content: data.choices[0].message.content })
-  } catch (err) {
-    console.error('[AI/classify] error:', err.message)
-    res.status(500).json({ error: 'AI classification unavailable. Please try again.' })
-  }
-})
-
-// ── POST /api/ai/analyze-image — OpenAI GPT-4o vision proxy ──────────────
-app.post('/api/ai/analyze-image', requireUser(), async (req, res) => {
-  const { imageDataUrl } = req.body
-  if (typeof imageDataUrl !== 'string' || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageDataUrl))
-    return res.status(400).json({ error: 'imageDataUrl must be a base64 image data URL' })
-  if (imageDataUrl.length > 4_000_000) return res.status(413).json({ error: 'Image is too large.' })
-
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured on server' })
-
-  try {
-    const response = await fetch(AI_BASE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: GPT_VISION,
-        messages: [{
-          role: 'user',
-          content: [
-            {
-              type: 'image_url',
-              image_url: { url: imageDataUrl, detail: 'low' }
-            },
-            {
-              type: 'text',
-              text: `Analyze this image from a Philippine barangay emergency app. Respond with ONLY valid JSON (no markdown):\n{"type":"Fire","confidence":0.95,"urgency":"critical","detected":["flames","smoke"],"hasVictims":false,"environmentalHazards":["fire"],"recommendedAction":"Dispatch fire department","reasoning":"Truck on fire on a road.","isIncidentRelated":true,"nonIncidentReason":"","isAuthentic":true,"authenticityConfidence":0.9,"manipulationDetected":false,"fakeness_indicators":[],"authenticity_reasoning":"Real photo","image_source":"real_photo"}\n\nType rules: Fire=flames/smoke/burning, Flood=water/flooded roads, Crime=robbery/violence, Accident=vehicle crash, Disturbance=fight/riot, Unknown=selfie/food/unrelated`
-            }
-          ]
-        }],
-        temperature: 0.2,
-        max_tokens: 600,
-        response_format: { type: 'json_object' }
-      })
-    })
-
-    if (!response.ok) {
-      const err = await response.text()
-      console.error('[AI/analyze-image] OpenAI error:', response.status, err.substring(0, 200))
-      return res.status(502).json({ error: 'AI image analysis unavailable. Please try again.' })
-    }
-
-    const data = await response.json()
-    res.json({ content: data.choices[0].message.content })
-  } catch (err) {
-    console.error('[AI/analyze-image] error:', err.message)
-    res.status(500).json({ error: 'AI image analysis unavailable. Please try again.' })
-  }
-})
+// ── AI routes ─────────────────────────────────────────────────────────────
+// Same handlers as Vercel (api/ai/*), so local dev and production use one
+// provider: Groq (GROQ_API_KEY) for text classification and image analysis.
+app.post('/api/ai/classify', aiClassifyHandler)
+app.post('/api/ai/analyze-image', aiAnalyzeImageHandler)
 
 // ── PHONE AUTH ROUTES ─────────────────────────────────────────────────────────
 // Shared helper: normalise Philippine mobile number to E.164 (+63XXXXXXXXXX)
