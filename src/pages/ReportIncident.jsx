@@ -363,7 +363,7 @@ export default function ReportIncident() {
   const [loadingAI, setLoadingAI] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [mismatchBlocked, setMismatchBlocked] = useState(false) // Blocks submit when description ≠ photo
-  const aiDebounceTimer = useRef(null) // For debouncing auto-classification
+  const aiRunningRef = useRef(false) // True while an AI analysis is in flight
   const [submitting, setSubmitting] = useState(false)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [sosModalOpen, setSOSModalOpen] = useState(false)
@@ -443,6 +443,9 @@ const handleFileChange = (e) => {
 
 // 🆕 Analyze image + description together — accepts both as params to avoid stale closures
 const analyzeImageDirectly = async (imageDataUrl, descriptionText) => {
+  // One analysis at a time: a second call while one is running is ignored
+  if (aiRunningRef.current) return
+  aiRunningRef.current = true
   setLoadingAI(true)
   
   try {
@@ -563,6 +566,7 @@ const analyzeImageDirectly = async (imageDataUrl, descriptionText) => {
     console.error('❌ Image Analysis error:', error)
     showNotification('Image analysis failed', 'error')
   } finally {
+    aiRunningRef.current = false
     setLoadingAI(false)
   }
 }
@@ -654,33 +658,18 @@ const analyzeImageDirectly = async (imageDataUrl, descriptionText) => {
     }
   }
 
-  // 🎯 AUTO-CLASSIFY: Only trigger when image is uploaded AND description is ready.
-  // Does NOT re-run on every keystroke to avoid burning API quota.
-  // Re-runs only when mediaUrl changes (new image uploaded).
-  useEffect(() => {
-    if (aiDebounceTimer.current) {
-      clearTimeout(aiDebounceTimer.current)
+  // AI runs only on the resident's signal: a new photo upload (handled in the
+  // file input handler) or the Analyze / Re-analyze buttons (runAiCheck).
+  const runAiCheck = () => {
+    if (!form.mediaUrl || !form.mediaFile?.type?.startsWith('image/')) return
+    if (!form.description || form.description.trim().length <= 10) {
+      showNotification('📝 Add a description (10+ characters) first', 'error')
+      return
     }
-
-    const hasImage = !!form.mediaUrl
-    const hasDescription = form.description && form.description.trim().length > 15
-
-    if (hasImage && hasDescription && !loadingAI) {
-      const capturedDescription = form.description
-      const capturedMediaUrl = form.mediaUrl
-
-      // 3 second debounce — fires once after image upload settles
-      aiDebounceTimer.current = setTimeout(() => {
-        console.log('🤖 Image uploaded + description ready — running AI analysis once...')
-        showNotification('🤖 AI analyzing description + image...', 'success')
-        analyzeImageDirectly(capturedMediaUrl, capturedDescription)
-      }, 3000)
-    }
-
-    return () => {
-      if (aiDebounceTimer.current) clearTimeout(aiDebounceTimer.current)
-    }
-  }, [form.mediaUrl]) // ← Only fires when the IMAGE changes, not every keystroke
+    setMismatchBlocked(false)
+    showNotification('🤖 AI analyzing description + image...', 'success')
+    analyzeImageDirectly(form.mediaUrl, form.description)
+  }
 
   const notifyAdmin = (incident) => {
     console.log('ADMIN NOTIFICATION: New incident reported:', incident)
@@ -1234,8 +1223,32 @@ const uploadMedia = async () => {
     }}>
       <FiFileText size={18} color="#d97706" />
       <span style={{ fontSize: 13, fontWeight: 600, color: '#92400e' }}>
-        📝 Add description (10+ chars) to begin AI analysis...
+        📝 Add description (10+ chars), then tap Analyze with AI
       </span>
+    </div>
+  )}
+
+  {/* AI READY — photo + description present but not analyzed yet: wait for the resident */}
+  {!loadingAI && !aiAnalysis && !mismatchBlocked && form.mediaUrl &&
+    form.mediaFile?.type?.startsWith('image/') && form.description?.trim().length > 10 && (
+    <div style={{
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+      padding: '12px 18px',
+      background: 'linear-gradient(135deg, #ede9fe 0%, #f3e8ff 100%)',
+      border: '1px solid #d8b4fe',
+      borderRadius: 12,
+      marginBottom: 8
+    }}>
+      <span style={{ fontSize: 13, fontWeight: 600, color: '#6d28d9' }}>
+        📸 Photo and description ready for the AI check
+      </span>
+      <button type="button" onClick={runAiCheck} style={{
+          padding: '6px 14px', borderRadius: 8, border: 'none', cursor: 'pointer',
+          background: '#7c3aed', color: '#fff', fontSize: 12, fontWeight: 700,
+          display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0
+        }}>
+        <RiSparklingFill size={14} /> Analyze with AI
+      </button>
     </div>
   )}
 
@@ -1293,6 +1306,16 @@ const uploadMedia = async () => {
           </div>
         </div>
       </div>
+      {/* Changed the description? Run the check again on demand */}
+      {form.mediaUrl && form.mediaFile?.type?.startsWith('image/') && (
+        <button type="button" onClick={runAiCheck} style={{
+          padding: '6px 14px', borderRadius: 8, border: 'none', cursor: 'pointer',
+          background: '#7c3aed', color: '#fff', fontSize: 12, fontWeight: 700,
+          display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0
+        }}>
+          <RiSparklingFill size={14} /> Re-analyze
+        </button>
+      )}
     </div>
   )}
 
