@@ -1914,7 +1914,7 @@ export default function AllReports() {
 
                 <div className="text-left min-w-0">
                   <p className="text-xs font-medium text-gray-800 truncate">
-                    View & Scan Media
+                    View Media
                   </p>
 
                   <p className="text-[10px] text-gray-500">
