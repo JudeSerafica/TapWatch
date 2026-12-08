@@ -154,13 +154,13 @@ function useActiveSection(ids) {
 function Navbar({ active }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  /* nav sections – reference image shows: Home · Features · How It Works · Emergency Contacts · About Us */
+  /* nav sections – each label matches the section it scrolls to */
   const navLinks = [
-    { id:'hero',       label:'Home' },
-    { id:'features',   label:'Features' },
-    { id:'features',   label:'How It Works' },
-    { id:'monitoring', label:'Emergency Contacts' },
-    { id:'getstarted', label:'About Us' },
+    { id:'hero',         label:'Home' },
+    { id:'features',     label:'Features' },
+    { id:'how-it-works', label:'How It Works' },
+    { id:'monitoring',   label:'Live Monitoring' },
+    { id:'getstarted',   label:'Get Started' },
   ]
   const go = id => { document.getElementById(id)?.scrollIntoView({ behavior:'smooth' }); setOpen(false) }
 
@@ -630,27 +630,6 @@ function HeroSection() {
                   <FaDownload className="text-sm text-blue-400" />
                 </button>
               </div>
-
-              {/* 3 trust/benefit small cards */}
-              <div className="flex gap-2.5 flex-wrap">
-                {[
-                  [FaUsers,'For Residents','Report & stay informed','blue'],
-                  [FaCheckCircle,'For a Safe Community','Verified & trustworthy','green'],
-                  [FaBell,'For Faster Response','Real-time alerts to officials','red'],
-                ].map(([Icon, title, sub, accent]) => (
-                  <div key={title}
-                    className="flex items-center gap-2.5 bg-white/90 backdrop-blur-sm rounded-xl px-3.5 py-2.5 shadow hover:shadow-md transition-all hover:-translate-y-0.5 min-w-[120px]">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0
-                      ${accent==='blue' ? 'bg-blue-600' : accent==='green' ? 'bg-green-600' : 'bg-red-500'}`}>
-                      <Icon className="text-white text-xs" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-gray-900 leading-tight">{title}</p>
-                      <p className="text-[9px] text-gray-500 leading-tight">{sub}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
 
             {/* CENTER — phone mockup, shifted down a bit */}
@@ -826,7 +805,8 @@ function FeaturesSection() {
 
         {/* How It Works */}
         <Reveal>
-          <div className="bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 rounded-3xl p-8 lg:p-12 shadow-xl">
+          {/* scroll-mt keeps the block clear of the fixed 68px nav bar when scrolled to */}
+          <div id="how-it-works" className="scroll-mt-24 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 rounded-3xl p-8 lg:p-12 shadow-xl">
             <div className="text-center mb-8">
               <h3 className="text-white font-black text-2xl lg:text-3xl">How It Works</h3>
               <p className="text-blue-200 mt-2 text-sm">Three simple steps to a safer community</p>
@@ -1031,10 +1011,6 @@ function MonitoringSection() {
                   One tap sends your location to Barangay East Tapinac officials instantly.
                   Emergency countdown, GPS tracking, and automatic contact notification.
                 </p>
-                <button onClick={() => navigate('/signup')}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-red-900/30">
-                  Learn About SOS →
-                </button>
               </div>
             </div>
           </Reveal>
@@ -1315,7 +1291,7 @@ function Footer() {
           <div>
             <h4 className="text-white font-bold text-sm mb-4">Navigation</h4>
             <ul className="space-y-2.5 text-sm">
-              {[['Home','hero'],['Features','features'],['How It Works','features'],['Monitoring','monitoring'],['Get Started','getstarted']].map(([l,id])=>(
+              {[['Home','hero'],['Features','features'],['How It Works','how-it-works'],['Monitoring','monitoring'],['Get Started','getstarted']].map(([l,id])=>(
                 <li key={l}>
                   <button onClick={() => scrollTo(id)} className="hover:text-blue-400 transition-colors text-left">{l}</button>
                 </li>
