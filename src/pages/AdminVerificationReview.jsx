@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { supabase, uniqueChannelName } from '../lib/supabase'
+import { onAppResume } from '../lib/appResume'
 import {
   getPendingVerifications,
   reviewVerification,
@@ -62,7 +63,13 @@ export default function AdminVerificationReview() {
       })
       .subscribe()
 
-    return () => supabase.removeChannel(channel)
+    // Pick up verification requests submitted while the admin was away
+    const stopResume = onAppResume(() => loadData())
+
+    return () => {
+      supabase.removeChannel(channel)
+      stopResume()
+    }
   }, [profile])
 
   const loadData = async () => {

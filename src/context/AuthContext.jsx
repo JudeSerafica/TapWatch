@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { secureFetch } from '../lib/secureApi'
 import { Capacitor } from '@capacitor/core'
 import { clearUserCache } from '../lib/queryClient'
+import { onAppResume } from '../lib/appResume'
 
 const AuthContext = createContext()
 
@@ -77,30 +78,26 @@ export function AuthProvider({ children }) {
   })
 
   // ── Auto-refresh when user returns to the app (tab/app resume) ──
-  // Handles both browser tab switching and Android app switching.
+  // Handles browser tab switching and Android app switching (see appResume).
   // Re-validates the Supabase session and re-fetches the profile
   // so the UI is always up-to-date without a manual refresh.
-  const handleVisibilityChange = () => {
-    if (document.visibilityState === 'visible') {
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session?.user) {
-          setUser(session.user)
-          fetchProfile(session.user.id, session.user)
-        } else {
-          // Session expired while app was in background — log out cleanly
-          setUser(null)
-          setProfile(null)
-          setLoading(false)
-        }
-      })
-    }
-  }
-
-  document.addEventListener('visibilitychange', handleVisibilityChange)
+  const stopResume = onAppResume(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        setUser(session.user)
+        fetchProfile(session.user.id, session.user)
+      } else {
+        // Session expired while app was in background — log out cleanly
+        setUser(null)
+        setProfile(null)
+        setLoading(false)
+      }
+    })
+  })
 
   return () => {
     subscription.unsubscribe()
-    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    stopResume()
   }
 }, [])
 

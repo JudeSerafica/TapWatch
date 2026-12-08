@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react'
 import { getPendingVerifications } from '../lib/userVerification'
 import { MdOutlineAdminPanelSettings } from "react-icons/md"
 import { supabase, uniqueChannelName } from '../lib/supabase'
+import { onAppResume } from '../lib/appResume'
 
 const navItems = [
   { path: '/admin', label: 'Officials Dashboard', icon: LayoutDashboard },
@@ -44,10 +45,13 @@ export default function AdminSidebar() {
 
     // Also refresh count every 30 seconds as fallback
     const interval = setInterval(loadPendingCount, 30000)
+    // And right away when the admin comes back to the tab/app
+    const stopResume = onAppResume(loadPendingCount)
 
     return () => {
       clearInterval(interval)
       supabase.removeChannel(channel)
+      stopResume()
     }
   }, [])
 

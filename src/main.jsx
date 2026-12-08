@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import "leaflet/dist/leaflet.css";
 import './index.css'
 import App from './App.jsx'
+import { installAppResume } from './lib/appResume'
 
 // Lock screen orientation to portrait on mobile
 if ('screen' in window && 'orientation' in window.screen) {
@@ -23,6 +24,9 @@ if ('screen' in window && 'orientation' in window.screen) {
   // Lock orientation when fullscreen is activated (for PWA)
   document.addEventListener('fullscreenchange', lockOrientation)
 }
+
+// Keep realtime data live when the user returns to the tab or the app
+installAppResume()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

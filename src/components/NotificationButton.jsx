@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { IoMdNotificationsOutline } from 'react-icons/io'
 import { useAuth } from '../context/useAuth'
 import { supabase, uniqueChannelName } from '../lib/supabase'
+import { onAppResume } from '../lib/appResume'
 import NotificationCenter from './NotificationCenter'
 
 export default function NotificationButton({ onNotificationClick }) {
@@ -59,9 +60,13 @@ export default function NotificationButton({ onNotificationClick }) {
 
     window.addEventListener('notificationUnreadUpdate', handleUnreadUpdate)
 
+    // Catch up on notifications that arrived while the app was in the background
+    const stopResume = onAppResume(fetchUnreadCount)
+
     return () => {
       supabase.removeChannel(channel)
       window.removeEventListener('notificationUnreadUpdate', handleUnreadUpdate)
+      stopResume()
     }
   }, [profile?.id])
 

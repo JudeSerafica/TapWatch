@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { X, Bell, AlertCircle, CheckCircle, Info, AlertTriangle, Clock } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { supabase } from '../lib/supabase'
+import { onAppResume } from '../lib/appResume'
 import { markNotificationRead } from '../lib/database'
 import { useNavigate } from 'react-router-dom'
 
@@ -19,6 +20,9 @@ export default function NotificationCenter({ isOpen, onClose, onUpdateUnreadCoun
     
     // Mark all as read when panel opens (auto-read on view)
     markAllAsReadOnView()
+
+    // Panel left open while the app was in the background: refresh it on return
+    return onAppResume(() => fetchNotifications())
   }, [profile?.id, isOpen, filter])
 
   const markAllAsReadOnView = async () => {

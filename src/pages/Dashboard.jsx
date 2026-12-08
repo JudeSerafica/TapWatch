@@ -527,20 +527,6 @@ function CommunityAlertsModal({ isOpen, onClose, incidents }) {
     return `${Math.floor(diffHours / 24)}d ago`
   }
 
-  const handleShare = (incident) => {
-    const text = `🚨 Community Alert: ${incident.type.toUpperCase()} incident at ${incident.location}. Status: ${incident.status}. Stay safe!`
-    
-    if (navigator.share) {
-      navigator.share({
-        title: 'Community Alert',
-        text: text,
-      }).catch(() => {})
-    } else {
-      navigator.clipboard.writeText(text)
-      alert('Alert copied to clipboard!')
-    }
-  }
-
   // Filter incidents
   const filteredIncidents = recentIncidents.filter(inc => {
     const severity = getSeverity(inc)
@@ -683,12 +669,6 @@ function CommunityAlertsModal({ isOpen, onClose, incidents }) {
                             className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition"
                           >
                             View on Map
-                          </button>
-                          <button
-                            onClick={() => handleShare(incident)}
-                            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold transition"
-                          >
-                            Share
                           </button>
                         </div>
                       </div>
