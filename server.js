@@ -162,11 +162,11 @@ app.post('/api/verify', async (req, res) => {
   const record = otpStore.get(emailLower)
  
   if (!record)
-    return res.status(400).json({ error: 'No verification code found. Please sign up again.' })
+    return res.status(400).json({ error: 'No verification code found. Please create account again.' })
  
   if (Date.now() > record.expiresAt) {
     otpStore.delete(emailLower)
-    return res.status(400).json({ error: 'Verification code expired. Please sign up again.' })
+    return res.status(400).json({ error: 'Verification code expired. Please create account again.' })
   }
  
   if (record.code !== code.trim())
@@ -175,7 +175,7 @@ app.post('/api/verify', async (req, res) => {
   // Password must match the one submitted at signup
   if (!(await bcrypt.compare(password, record.passwordHash))) {
     otpStore.delete(emailLower)
-    return res.status(400).json({ error: 'Verification failed. Please sign up again.' })
+    return res.status(400).json({ error: 'Verification failed. Please create account again.' })
   }
  
   // OTP verified — now create the user in Supabase
@@ -256,7 +256,7 @@ app.post('/api/phone/send-otp', async (req, res) => {
     console.error('[phone/send-otp]', error.message)
     const msg = error.message || ''
     if (msg.includes('rate limit') || msg.includes('too many')) return res.status(429).json({ error: 'Too many OTP requests. Please wait a moment.' })
-    if (msg.includes('not found') || msg.includes('not exist') || msg.includes('Signups not allowed')) return res.status(400).json({ error: 'No account found for this number. Please sign up first.' })
+    if (msg.includes('not found') || msg.includes('not exist') || msg.includes('Signups not allowed')) return res.status(400).json({ error: 'No account found for this number. Please create account first.' })
     return res.status(400).json({ error: 'Failed to send OTP. Please check your number and try again.' })
   }
 

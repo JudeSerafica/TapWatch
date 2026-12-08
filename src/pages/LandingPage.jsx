@@ -204,7 +204,7 @@ function Navbar({ active }) {
           </button>
           <button onClick={() => navigate('/signup')}
             className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-all shadow-sm">
-            Sign Up
+            Create Account
           </button>
         </div>
 
@@ -225,7 +225,7 @@ function Navbar({ active }) {
           ))}
           <div className="pt-3 space-y-2 border-t border-gray-100">
             <button onClick={() => navigate('/login')} className="w-full py-2.5 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg">Log In</button>
-            <button onClick={() => navigate('/signup')} className="w-full py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg">Sign Up</button>
+            <button onClick={() => navigate('/signup')} className="w-full py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg">Create Account</button>
             <button onClick={() => { downloadAPK(); setOpen(false) }}
               className="flex items-center justify-center gap-2 w-full py-2.5 text-sm font-semibold text-white bg-gray-900 rounded-lg">
               <FaAndroid /> Download APK
@@ -1278,7 +1278,7 @@ function Footer() {
             <h4 className="text-white font-bold text-sm mb-4">Account</h4>
             <ul className="space-y-2.5 text-sm">
               <li><button onClick={() => navigate('/login')} className="hover:text-blue-400 transition-colors">Log In</button></li>
-              <li><button onClick={() => navigate('/signup')} className="hover:text-blue-400 transition-colors">Sign Up</button></li>
+              <li><button onClick={() => navigate('/signup')} className="hover:text-blue-400 transition-colors">Create Account</button></li>
               <li><button onClick={() => navigate('/verification')} className="hover:text-blue-400 transition-colors">Verify Account</button></li>
               <li><button onClick={() => navigate('/admin-login')} className="hover:text-gray-300 transition-colors text-gray-600 text-xs">Admin Portal</button></li>
             </ul>
@@ -1355,7 +1355,7 @@ export default function LandingPage() {
               </button>
               <button onClick={() => navigate('/signup')}
                 className="px-4 py-1.5 text-sm font-semibold text-white bg-blue-600 rounded-lg">
-                Sign Up
+                Create Account
               </button>
             </div>
           </div>
@@ -1494,7 +1494,7 @@ export default function LandingPage() {
           </p>
           <div className="flex justify-center gap-4 pt-2">
             <button onClick={() => navigate('/login')} className="text-gray-400 text-xs hover:text-white">Log In</button>
-            <button onClick={() => navigate('/signup')} className="text-gray-400 text-xs hover:text-white">Sign Up</button>
+            <button onClick={() => navigate('/signup')} className="text-gray-400 text-xs hover:text-white">Create Account</button>
             <button onClick={() => navigate('/admin-login')} className="text-gray-400 text-xs hover:text-white">Admin</button>
           </div>
           <p className="text-gray-600 text-xs pt-2">© {new Date().getFullYear()} Tap-Watch. All rights reserved.</p>

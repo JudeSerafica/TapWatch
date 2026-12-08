@@ -57,7 +57,7 @@ function SignupSuccessOverlay({ fullscreen = false }) {
     >
       <style>{SUCCESS_OVERLAY_CSS}</style>
       <div className="success-circle"><span className="success-check">✓</span></div>
-      <h2 className="success-title">Sign up successful!</h2>
+      <h2 className="success-title">Create account successful!</h2>
       <p className="success-sub">Welcome aboard!<br />Redirecting...</p>
       <div className="success-loader" />
     </div>

@@ -95,7 +95,7 @@ async function handler(req, res) {
       return res.status(429).json({ error: 'Too many OTP requests. Please wait a moment and try again.' })
     }
     if (msg.includes('not found') || msg.includes('not exist') || msg.includes('Signups not allowed')) {
-      return res.status(400).json({ error: 'No account found for this number. Please sign up first.' })
+      return res.status(400).json({ error: 'No account found for this number. Please create account first.' })
     }
     return res.status(400).json({ error: 'Failed to send OTP. Please check your number and try again.' })
   }

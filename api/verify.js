@@ -35,11 +35,11 @@ async function handler(req, res) {
     .maybeSingle()
 
   if (fetchError || !record)
-    return res.status(400).json({ error: 'No verification code found. Please sign up again.' })
+    return res.status(400).json({ error: 'No verification code found. Please create account again.' })
 
   if (new Date(record.expires_at).getTime() < Date.now()) {
     await supabase.from('otp_codes').delete().eq('email', emailLower)
-    return res.status(400).json({ error: 'Verification code expired. Please sign up again.' })
+    return res.status(400).json({ error: 'Verification code expired. Please create account again.' })
   }
 
   // ── Brute-force guard ─────────────────────────────────────────────────────
@@ -52,7 +52,7 @@ async function handler(req, res) {
     const current = record.attempts ?? 0
     if (current >= MAX_ATTEMPTS) {
       await supabase.from('otp_codes').delete().eq('email', emailLower)
-      return res.status(429).json({ error: 'Too many incorrect attempts. Please sign up again to get a new code.' })
+      return res.status(429).json({ error: 'Too many incorrect attempts. Please create account again to get a new code.' })
     }
     const { data: claimed, error: claimError } = await supabase
       .from('otp_codes')
@@ -70,14 +70,14 @@ async function handler(req, res) {
       .eq('code', record.code)
       .select('email')
     if (claimError || !claimed?.length)
-      return res.status(400).json({ error: 'No verification code found. Please sign up again.' })
+      return res.status(400).json({ error: 'No verification code found. Please create account again.' })
   }
 
   if (!codesMatch(record.code, code.trim())) {
     return res.status(400).json({
       error: hasAttemptsColumn
         ? 'Incorrect verification code. Please try again.'
-        : 'Incorrect verification code. Please sign up again to get a new code.',
+        : 'Incorrect verification code. Please create account again to get a new code.',
     })
   }
 
@@ -87,7 +87,7 @@ async function handler(req, res) {
     : false
   if (!passwordOk) {
     await supabase.from('otp_codes').delete().eq('email', emailLower)
-    return res.status(400).json({ error: 'Verification failed. Please sign up again.' })
+    return res.status(400).json({ error: 'Verification failed. Please create account again.' })
   }
 
   // ── OTP valid — burn it, then create user in Supabase Auth ───────────────
