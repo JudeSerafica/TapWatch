@@ -526,16 +526,6 @@ function LandingMapPreview() {
           ))}
         </div>
       </div>
-
-      {/* Footer button */}
-      <div className="px-5 py-3 bg-slate-800">
-        <button
-          onClick={() => navigate('/resident-map')}
-          className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all"
-        >
-          <FaMap /> View Full Incident Map →
-        </button>
-      </div>
     </div>
   )
 }
@@ -1101,7 +1091,6 @@ function MonitoringSection() {
             <h3 className="text-white font-bold mb-1">🚨 SOS Emergency</h3>
             <p className="text-red-400 text-xs mb-4">When Every Second Matters.</p>
             <SOSPhone />
-            <button onClick={() => navigate('/signup')} className="w-full mt-4 py-2.5 bg-red-600 text-white text-sm font-bold rounded-xl">Learn About SOS →</button>
           </div>
         </div>
       </div>
