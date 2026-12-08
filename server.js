@@ -457,6 +457,12 @@ app.post('/api/sms/send', smsSendHandler)
 const PORT = process.env.PORT || 5000
 app.listen(PORT, () => {
   console.log(`✅ Server running on http://localhost:${PORT}`)
-  const aiProvider = process.env.OPENAI_API_KEY?.startsWith('sk-or-') ? 'OpenRouter' : 'OpenAI'
-  console.log(`🤖 AI provider: ${process.env.OPENAI_API_KEY ? aiProvider + ' ✅ (' + process.env.OPENAI_API_KEY.substring(0, 8) + '...)' : '❌ NOT FOUND'}`)
+  // Image analysis tries these in order (api/ai/analyze-image.js); never log key values
+  const aiKeys = [
+    ['Gemini (UnoRouter)', 'UNOROUTER_API_KEY'],
+    ['Gemini (Google)', 'GEMINI_API_KEY'],
+    ['GPT-4o mini (OpenAI)', 'OPENAI_API_KEY'],
+    ['Qwen (Groq)', 'GROQ_API_KEY'],
+  ]
+  console.log(`🤖 Image AI: ${aiKeys.map(([name, env]) => `${name} ${process.env[env] ? '✅' : '❌'}`).join(' → ')}`)
 })

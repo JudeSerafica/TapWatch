@@ -4,9 +4,12 @@ import { withEnvelope } from '../_lib/envelope.js'
 // ~3 MB of base64; stays under Vercel's 4.5 MB request body limit
 const MAX_IMAGE_DATA_URL_LENGTH = 4_000_000
 
-// Tried in order. Gemini (via UnoRouter) is the most accurate, but its free
-// tier allows only 1 request per minute per account, so when it is busy or
-// fails, Groq's vision-capable Qwen takes over.
+// Tried in order: when one is busy, slow or fails, the next one takes over.
+// UnoRouter's free Gemini allows only 1 request per minute per account, so
+// OpenAI (paid, high limits) answers most of the rest, and Groq's
+// vision-capable Qwen is the free last resort. A provider whose key is not
+// set is skipped. (UnoRouter's gpt-4o:free was tried and dropped: its
+// provider strips the image and takes over 90 s to answer.)
 const PROVIDERS = [
   {
     name: 'UnoRouter Gemini',
@@ -15,12 +18,31 @@ const PROVIDERS = [
     model: 'gemini-2.5-flash:free',
   },
   {
+    // Gemini straight from Google AI Studio (separate limits from UnoRouter).
+    // gemini-2.5-flash is closed to new AI Studio accounts; 3.5-flash-lite got
+    // every test photo right, while 3.5-flash and flash-latest were overloaded.
+    name: 'Google Gemini',
+    url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    keyEnv: 'GEMINI_API_KEY',
+    model: 'gemini-3.5-flash-lite',
+  },
+  {
+    // Paid OpenAI account: needs credits, otherwise it answers 429 and is skipped
+    name: 'OpenAI GPT-4o mini',
+    url: 'https://api.openai.com/v1/chat/completions',
+    keyEnv: 'OPENAI_API_KEY',
+    model: 'gpt-4o-mini',
+  },
+  {
     name: 'Groq Qwen',
     url: 'https://api.groq.com/openai/v1/chat/completions',
     keyEnv: 'GROQ_API_KEY',
     model: 'qwen/qwen3.8-27b',
   },
 ]
+// A provider that has not answered by then is treated as busy, so one slow
+// provider never keeps the resident waiting.
+const PROVIDER_TIMEOUT_MS = 12_000
 const VALID_TYPES = ['Fire', 'Flood', 'Crime', 'Accident', 'Disturbance', 'Unknown']
 
 const SYSTEM_PROMPT =
@@ -79,6 +101,7 @@ function parseAnalysis(content) {
 async function analyzeOnce(provider, apiKey, imageDataUrl) {
   const response = await fetch(provider.url, {
     method: 'POST',
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
     body: JSON.stringify({
       model: provider.model,
@@ -133,14 +156,18 @@ async function handler(req, res) {
       try {
         result = await analyzeOnce(provider, process.env[provider.keyEnv], imageDataUrl)
       } catch (err) {
-        console.error(`[AI/analyze-image] ${provider.name} error:`, err.message)
-        result = { status: 500 }
+        const timedOut = err.name === 'TimeoutError'
+        console.error(`[AI/analyze-image] ${provider.name} ${timedOut ? 'timed out' : 'error:'}`, timedOut ? '' : err.message)
+        // A timeout means the provider is overloaded: count it as busy.
+        result = { status: timedOut ? 429 : 500 }
       }
       if (result.analysis) {
         return res.status(200).json({ content: JSON.stringify({ ...result.analysis, provider: provider.name }) })
       }
       if (result.status) {
-        if (result.status !== 429) allBusy = false
+        // 401/403 = key or consent problem with this provider: skip it without
+        // changing whether the others were merely busy.
+        if (![429, 401, 403].includes(result.status)) allBusy = false
         break // this provider is busy or failing: move on to the next one
       }
       allBusy = false

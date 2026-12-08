@@ -671,32 +671,6 @@ function HeroSection() {
         {/* ── Mobile hero is rendered at the LandingPage top level (lg:hidden) ── */}
       </div>
 
-      {/* ── Feature strip — white bar at the bottom, 5 items ─────────── */}
-      <div className="hidden lg:block bg-white border-t border-gray-100 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
-        <div className="max-w-[1280px] mx-auto px-8">
-          <div className="grid grid-cols-5 divide-x divide-gray-100">
-            {[
-              [FaShieldAlt,'Report Incidents','Easily report crime, accident, fire, flood, and disturbances with location and evidence.','blue'],
-              [FaMapMarkedAlt,'Live Incident Map','View real-time incident updates and hotspots around East Tapinac.','blue'],
-              [FaExclamationTriangle,'SOS Emergency','Send emergency alerts with your location to notify barangay officials.','red'],
-              [FaBell,'Community Alerts','Stay informed with the latest alerts and important announcements.','blue'],
-              [FaRobot,'AI-Powered System','Smart classification and priority detection for faster response.','blue'],
-            ].map(([Icon, title, desc, accent]) => (
-              <div key={title} className="flex items-start gap-3 px-6 py-5 hover:bg-blue-50/50 transition-colors group">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 group-hover:scale-110 transition-transform
-                  ${accent==='red' ? 'bg-red-500' : 'bg-blue-600'}`}>
-                  <Icon className="text-white text-base" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-gray-900">{title}</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed">{desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Scroll nudge */}
       <div className="hidden lg:flex justify-center py-4 bg-white">
         <button onClick={() => scrollTo('features')}
