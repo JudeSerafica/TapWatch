@@ -68,8 +68,6 @@ import { playSOSAlarm, playReportAlarm } from '../lib/alarmService'
 import { useIncidents, useUpdateIncident, useUpdateIncidentStatus, useDeleteIncident, useNewIncidentAlarm } from '../hooks/useIncidents'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queryKeys'
-import { analyzeIncident, checkImageAuthenticity } from '../lib/aiService'
-import ImageAuthenticityModal from '../components/ImageAuthenticityModal'
 
 // Emergency fix will be imported dynamically when needed
 
@@ -659,11 +657,6 @@ export default function AllReports() {
   const [selectedMedia, setSelectedMedia] = useState(null)
   const [mediaPreviewOpen, setMediaPreviewOpen] = useState(false)
 
-  // 🔍 Image Authenticity Scanning (Admin only)
-  const [imageAuthenticity, setImageAuthenticity] = useState(null)
-  const [showAuthenticityModal, setShowAuthenticityModal] = useState(false)
-  const [scanningImage, setScanningImage] = useState(false)
-
   // 📊 View Mode Toggle (Card vs Table)
   const [viewMode, setViewMode] = useState('card') // 'card' or 'table'
 
@@ -817,128 +810,6 @@ export default function AllReports() {
       console.error('❌ Error creating notification:', notifErr)
       showToast('✅ Notes saved! (notification pending)', 'success', 2000)
     }
-  }
-
-  // 🔍 SCAN IMAGE FOR AUTHENTICITY (Admin only) - NOW SUPPORTS VIDEOS!
-  const scanImageAuthenticity = async () => {
-    if (!selectedIncident?.media_url) {
-      showToast('No media to scan', 'warning')
-      return
-    }
-
-    const isVideo = isVideoFile(selectedIncident.media_url, selectedIncident.media_name)
-
-    setScanningImage(true)
-    
-    try {
-      console.log(`🔍 Admin scanning ${isVideo ? 'video' : 'image'} for authenticity...`)
-      
-      // Private bucket: analyze through a short-lived signed link
-      const mediaUrl = await getIncidentMediaUrl(selectedIncident.media_url)
-      if (!mediaUrl) {
-        showToast('Unable to load this media. Please try again.', 'error')
-        setScanningImage(false)
-        return
-      }
-      let imageToAnalyze = mediaUrl
-
-      // If it's a video, extract first frame
-      if (isVideo) {
-        console.log('📹 Video detected, extracting first frame...')
-        showToast('📹 Extracting video frame...', 'success')
-
-        imageToAnalyze = await extractVideoFrame(mediaUrl)
-        
-        if (!imageToAnalyze) {
-          showToast('Failed to extract video frame', 'error')
-          setScanningImage(false)
-          return
-        }
-        
-        console.log('✅ Video frame extracted successfully')
-      }
-
-      // Analyze the image (or video frame)
-      const analysis = await analyzeIncident(
-        selectedIncident.description || '',
-        imageToAnalyze
-      )
-
-      if (analysis.image) {
-        // Check authenticity
-        const authenticityCheck = checkImageAuthenticity(analysis.image)
-        console.log('✅ Authenticity scan result:', authenticityCheck)
-        
-        setImageAuthenticity(authenticityCheck)
-        
-        // Show modal after small delay
-        setTimeout(() => {
-          setShowAuthenticityModal(true)
-        }, 300)
-        
-        showToast(`✅ ${isVideo ? 'Video frame' : 'Image'} scan complete`, 'success')
-      } else {
-        showToast('Failed to analyze media', 'error')
-      }
-
-    } catch (error) {
-      console.error('❌ Media scan error:', error)
-      showToast('Media scan failed: ' + error.message, 'error')
-    } finally {
-      setScanningImage(false)
-    }
-  }
-
-  // 🎬 Extract first frame from video as base64 image
-  const extractVideoFrame = (videoUrl) => {
-    return new Promise((resolve, reject) => {
-      const video = document.createElement('video')
-      video.crossOrigin = 'anonymous'
-      video.src = videoUrl
-      video.muted = true
-      video.playsInline = true
-      
-      video.onloadeddata = () => {
-        try {
-          // Seek to 1 second into the video (or first frame if shorter)
-          video.currentTime = Math.min(1, video.duration || 0)
-        } catch (err) {
-          console.error('Error seeking video:', err)
-          reject(err)
-        }
-      }
-
-      video.onseeked = () => {
-        try {
-          // Create canvas and draw video frame
-          const canvas = document.createElement('canvas')
-          canvas.width = video.videoWidth || 640
-          canvas.height = video.videoHeight || 480
-          
-          const ctx = canvas.getContext('2d')
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-          
-          // Convert to base64 image
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
-          
-          console.log('✅ Video frame extracted:', canvas.width, 'x', canvas.height)
-          resolve(dataUrl)
-        } catch (err) {
-          console.error('Error extracting frame:', err)
-          reject(err)
-        }
-      }
-
-      video.onerror = (err) => {
-        console.error('Video loading error:', err)
-        reject(new Error('Failed to load video'))
-      }
-
-      // Timeout after 10 seconds
-      setTimeout(() => {
-        reject(new Error('Video frame extraction timeout'))
-      }, 10000)
-    })
   }
 
   // SEND NOTES TO USER
@@ -2021,14 +1892,7 @@ export default function AllReports() {
   </div>
 )}
 
-          {/* 🔍 IMAGE AUTHENTICITY MODAL (Admin only) */}
-          <ImageAuthenticityModal
-            isOpen={showAuthenticityModal}
-            onClose={() => setShowAuthenticityModal(false)}
-            authenticity={imageAuthenticity}
-          />
-
-          {/* MEDIA PREVIEW MODAL with SCAN BUTTON */}
+          {/* MEDIA PREVIEW MODAL */}
           {mediaPreviewOpen && selectedMedia && (
             <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[60] p-0" style={{ minHeight: '100vh', height: '100%' }}>
               <div className="bg-white rounded-2xl w-full h-full md:w-[90vw] md:h-[95vh] md:rounded-2xl flex flex-col shadow-2xl overflow-hidden">
@@ -2057,7 +1921,7 @@ export default function AllReports() {
                   </button>
                 </div>
 
-                {/* Image/Video Display with Scan Animation Overlay - LARGER */}
+                {/* Image/Video Display */}
                 <div className="flex-1 p-8 flex flex-col items-center justify-center bg-gray-900 relative overflow-hidden">
                   
                   {/* Media Content - LARGER SIZE */}
@@ -2075,211 +1939,21 @@ export default function AllReports() {
                       className="max-h-[80vh] max-w-full object-contain rounded-lg shadow-2xl"
                     />
                   )}
-
-                  {/* 🔍 Scanning Animation Overlay - CORNER SCANNER STYLE */}
-                  {scanningImage && (
-                    <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-10">
-                      
-                      {/* Scanner Frame with Clean Corner Brackets */}
-                      <div className="relative w-[80%] h-[70%] max-w-4xl">
-                        
-                        {/* Top Left Corner Bracket */}
-                        <div className="absolute top-0 left-0">
-                          {/* Horizontal line */}
-                          <div className="absolute top-0 left-0 h-1 w-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                          {/* Vertical line */}
-                          <div className="absolute top-0 left-0 w-1 h-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                        </div>
-                        
-                        {/* Top Right Corner Bracket */}
-                        <div className="absolute top-0 right-0">
-                          {/* Horizontal line */}
-                          <div className="absolute top-0 right-0 h-1 w-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                          {/* Vertical line */}
-                          <div className="absolute top-0 right-0 w-1 h-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                        </div>
-                        
-                        {/* Bottom Left Corner Bracket */}
-                        <div className="absolute bottom-0 left-0">
-                          {/* Horizontal line */}
-                          <div className="absolute bottom-0 left-0 h-1 w-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                          {/* Vertical line */}
-                          <div className="absolute bottom-0 left-0 w-1 h-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                        </div>
-                        
-                        {/* Bottom Right Corner Bracket */}
-                        <div className="absolute bottom-0 right-0">
-                          {/* Horizontal line */}
-                          <div className="absolute bottom-0 right-0 h-1 w-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                          {/* Vertical line */}
-                          <div className="absolute bottom-0 right-0 w-1 h-40 bg-[#0B4EDB]"
-                               style={{ 
-                                 boxShadow: '0 0 15px rgba(11, 78, 219, 1), 0 0 30px rgba(11, 78, 219, 0.6)',
-                               }}>
-                          </div>
-                        </div>
-
-                        {/* Animated Horizontal Scanning Line (moves up and down) */}
-                        <div className="absolute left-0 right-0 h-1 bg-[#0B4EDB] animate-scan-vertical"
-                             style={{ 
-                               boxShadow: '0 0 20px rgba(11, 78, 219, 1), 0 0 40px rgba(11, 78, 219, 0.8)',
-                             }}>
-                        </div>
-                      </div>
-
-                      {/* Center Status Text */}
-                      <div className="absolute bottom-20 left-1/2 transform -translate-x-1/2">
-                        <div className="bg-black/80 backdrop-blur-md rounded-xl px-8 py-4 border-2"
-                             style={{ 
-                               borderColor: 'rgba(11, 78, 219, 0.5)',
-                               boxShadow: '0 0 30px rgba(11, 78, 219, 0.5)' 
-                             }}>
-                          <div className="flex items-center gap-3">
-                            <div className="w-3 h-3 bg-[#0B4EDB] rounded-full animate-pulse"
-                                 style={{ boxShadow: '0 0 10px rgba(11, 78, 219, 0.8)' }}>
-                            </div>
-                            <p className="font-bold text-lg tracking-wider" style={{ color: '#0B4EDB' }}>SCANNING IMAGE</p>
-                          </div>
-                          <p className="text-sm mt-2 text-center font-mono" style={{ color: '#6B9EFF' }}>
-                            Analyzing authenticity & detecting manipulation...
-                          </p>
-                          <div className="flex items-center justify-center gap-1 mt-3">
-                            <div className="w-2 h-2 bg-[#0B4EDB] rounded-full animate-bounce" style={{ animationDelay: '0s' }}></div>
-                            <div className="w-2 h-2 bg-[#0B4EDB] rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                            <div className="w-2 h-2 bg-[#0B4EDB] rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Center Status Text */}
-                      <div className="absolute bottom-20 left-1/2 transform -translate-x-1/2">
-                        <div className="bg-black/60 backdrop-blur-md rounded-xl px-8 py-4 border-2 border-cyan-400/50"
-                             style={{ boxShadow: '0 0 30px rgba(34, 211, 238, 0.5)' }}>
-                          <div className="flex items-center gap-3">
-                            <div className="w-3 h-3 bg-cyan-400 rounded-full animate-pulse"
-                                 style={{ boxShadow: '0 0 10px rgba(34, 211, 238, 0.8)' }}>
-                            </div>
-                            <p className="text-cyan-400 font-bold text-lg tracking-wider">SCANNING IMAGE</p>
-                          </div>
-                          <p className="text-cyan-300 text-sm mt-2 text-center font-mono">
-                            Analyzing authenticity & detecting manipulation...
-                          </p>
-                          <div className="flex items-center justify-center gap-1 mt-3">
-                            <div className="w-2 h-2 bg-cyan-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }}></div>
-                            <div className="w-2 h-2 bg-cyan-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                            <div className="w-2 h-2 bg-cyan-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
-                {/* Footer with Scan Button */}
-                <div className="px-5 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between gap-3">
-                  
-                  {/* Info */}
-                  <div className="text-xs text-gray-500">
-                    {isVideoFile(selectedMedia.url, selectedMedia.name) ? (
-                      <span>📹 Video frame will be extracted and scanned</span>
-                    ) : (
-                      <span>🔍 Click "Scan Media" to check authenticity</span>
-                    )}
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div className="flex items-center gap-2">
-                    
-                    {/* Close Button */}
-                    <button
-                      onClick={() => setMediaPreviewOpen(false)}
-                      className="px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-50 transition"
-                    >
-                      Close
-                    </button>
-
-                    {/* Scan Button (NOW WORKS FOR BOTH IMAGES AND VIDEOS!) */}
-                    <button
-                      onClick={scanImageAuthenticity}
-                      disabled={scanningImage}
-                      className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white rounded-xl text-sm font-bold transition-all flex items-center gap-2 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {scanningImage ? (
-                        <>
-                          <span className="animate-spin">⏳</span>
-                          Scanning...
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-base">🔍</span>
-                          Scan {isVideoFile(selectedMedia.url, selectedMedia.name) ? 'Video' : 'Image'} for Fake/AI
-                        </>
-                      )}
-                    </button>
-                  </div>
+                {/* Footer */}
+                <div className="px-5 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-end">
+                  <button
+                    onClick={() => setMediaPreviewOpen(false)}
+                    className="px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-50 transition"
+                  >
+                    Close
+                  </button>
                 </div>
 
               </div>
             </div>
           )}
-
-          {/* Scan Animation Styles */}
-          <style>{`
-            @keyframes spin-slow {
-              from { transform: rotate(0deg); }
-              to { transform: rotate(-360deg); }
-            }
-            .animate-spin-slow {
-              animation: spin-slow 3s linear infinite;
-            }
-            @keyframes scan-vertical {
-              0% {
-                top: 0%;
-                opacity: 0;
-              }
-              10% {
-                opacity: 1;
-              }
-              90% {
-                opacity: 1;
-              }
-              100% {
-                top: 100%;
-                opacity: 0;
-              }
-            }
-            .animate-scan-vertical {
-              animation: scan-vertical 2s ease-in-out infinite;
-            }
-          `}</style>
         </main>
 
       {/* DELETE CONFIRMATION MODAL */}

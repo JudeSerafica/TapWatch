@@ -26,7 +26,7 @@ import ResidentSidebar from '../components/ResidentSidebar'
 import MobileBottomNav from '../components/MobileBottomNav'
 import TopBar from '../components/TopBar'
 import SOSPanicModal from '../components/SOSPanicModal'
-// ImageAuthenticityModal removed - only used by admins now
+// Image authenticity is checked here during reporting
 import { useAuth } from '../context/useAuth'
 import { useSidebar } from '../context/SidebarContext'
 import { eastTapinacGeoJSON } from '../data/EastTapinac'
